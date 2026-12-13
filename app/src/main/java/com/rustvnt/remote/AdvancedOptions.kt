@@ -13,7 +13,7 @@ class AdvancedOptions(private val ui: DesktopWidgets) {
     fun build(parent: LinearLayout, draft: JSONObject, vnt: Boolean, changed: () -> Unit) {
         fun select(title: String, key: String, labels: List<String>, values: List<Any>, default: Any) {
             val selected=values.indexOf(draft.opt(key) ?: default).coerceAtLeast(0)
-            if(key in setOf("transport","codec","fps","bitrate")) {
+            if(key in setOf("transport","codec","encoderMode","fps","bitrate")) {
                 parent.addView(ui.label(title,12f,R.color.vnt_text_2));ui.space(parent,7)
                 lateinit var rail: LinearLayout
                 rail=ui.segments(parent,labels,selected) { position ->
@@ -49,7 +49,9 @@ class AdvancedOptions(private val ui: DesktopWidgets) {
         else select("通信协议","transport",listOf("混合 TCP + UDP","纯 TCP","QUIC"),listOf("hybrid","tcp","quic"),"quic")
         toggle("自适应 FEC","丢包时稳定画面（纯 TCP 不使用）","fec",ConnectionDefaults.FEC)
         select("视频编码","codec",listOf("自动协商","H.264","H.265","AV1"),listOf("auto","h264","hevc","av1"),"auto")
-        select("目标帧率","fps",listOf("30 fps","60 fps"),listOf(30,60),ConnectionDefaults.FPS)
+        select("被控端编码","encoderMode",listOf("跟随被控端","仅硬件","仅软件"),listOf("auto","hardware","software"),ConnectionDefaults.ENCODER_MODE)
+        parent.addView(ui.label("Windows 软件编码请选择 H.264 或自动协商；与本机硬件解码独立。",12f,R.color.vnt_text_3));ui.space(parent,14)
+        select("目标帧率","fps",listOf("30 fps","60 fps","90 fps","144 fps"),listOf(30,60,90,144),ConnectionDefaults.FPS)
         select("目标码率","bitrate",listOf("8 Mbps","16 Mbps","30 Mbps","50 Mbps"),listOf(8000,16000,30000,50000),ConnectionDefaults.BITRATE_KBPS)
         select("颜色深度","colorDepth",listOf("15 位","16 位","24 位","32 位"),listOf(15,16,24,32),24)
         select("分辨率模式","resolutionMode",listOf("不处理分辨率","缩放分辨率","修改被控分辨率"),listOf("none","scale","change"),"scale")

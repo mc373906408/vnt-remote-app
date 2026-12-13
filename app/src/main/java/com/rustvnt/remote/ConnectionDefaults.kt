@@ -5,4 +5,5 @@ object ConnectionDefaults {
     const val FPS = 30
     const val BITRATE_KBPS = 16_000
     const val FEC = false
+    const val ENCODER_MODE = "auto"
 }

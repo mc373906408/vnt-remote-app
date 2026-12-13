@@ -1,6 +1,7 @@
 package com.rustvnt.remote
 
 import android.content.Context
+import androidx.core.graphics.toColorInt
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.Rect
@@ -35,7 +36,7 @@ class RemoteKeyboardView @JvmOverloads constructor(context: Context, attrs: Attr
     init {
         orientation = VERTICAL
         isClickable = true
-        setBackgroundColor(Color.parseColor("#BF161A22"))
+        setBackgroundColor("#BF161A22".toColorInt())
         setPadding(dp(4), dp(2), dp(4), dp(4))
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         combo = control("开启组合键") {
@@ -229,7 +230,7 @@ class RemoteKeyboardView @JvmOverloads constructor(context: Context, attrs: Attr
         }
         setOnClickListener { action() }
     }
-    private fun background(color: String) = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(5).toFloat() }
+    private fun background(color: String) = GradientDrawable().apply { setColor(color.toColorInt()); cornerRadius = dp(5).toFloat() }
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val maximum = (View.MeasureSpec.getSize(heightMeasureSpec) * .65f).toInt()

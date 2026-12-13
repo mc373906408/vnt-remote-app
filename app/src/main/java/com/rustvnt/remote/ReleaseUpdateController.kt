@@ -7,6 +7,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -83,7 +84,7 @@ internal class ReleaseUpdateController(
     }
 
     private fun open(url: String) {
-        try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        try { activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
         catch (_: ActivityNotFoundException) { Toast.makeText(activity, "没有可打开链接的浏览器", Toast.LENGTH_LONG).show() }
     }
 

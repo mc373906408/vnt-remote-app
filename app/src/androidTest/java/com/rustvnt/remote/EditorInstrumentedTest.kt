@@ -27,6 +27,7 @@ class EditorInstrumentedTest {
                 activity.findViewById<EditText>(R.id.deviceHost).setText("192.0.2.12")
                 find(activity.window.decorView,"高级选项")!!.performClick()
                 find(activity.window.decorView,"30 fps")!!.performClick()
+                find(activity.window.decorView,"仅软件")!!.performClick()
             }
             scenario.recreate()
             scenario.onActivity { activity ->
@@ -36,6 +37,7 @@ class EditorInstrumentedTest {
                 val model=ViewModelProvider(activity)[RemoteModel::class.java]
                 val index=(0 until model.saved.length()).first { model.saved.getJSONObject(it).optString("name")=="测试电脑" }
                 assertEquals(30,model.saved.getJSONObject(index).getJSONObject("quality").getInt("fps"))
+                assertEquals("software",model.saved.getJSONObject(index).getJSONObject("quality").getString("encoderMode"))
                 model.deleteConnection(index)
             }
         }
