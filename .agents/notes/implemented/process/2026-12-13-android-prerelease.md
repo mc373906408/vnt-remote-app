@@ -25,9 +25,9 @@ Status: implemented
 
 首次 Android 线上构建执行到 `lintDebug` 时，AGP 9.5.3 判定 Gradle 9.6 早于要求的 9.9.4 并失败；构建同时显示预装 `ANDROID_NDK_ROOT` 与指定的 `ANDROID_NDK_HOME` 指向不同 NDK，且 `setup-android@v3` 触发 Node.js 20 弃用通知。将 Wrapper 升至 SHA-256 校验的 Gradle 9.9.4，同时传递一致的两个 NDK 路径，升级 `setup-android@v4` 后，本机重跑 Debug 与仪器测试 APK 构建、23 项 Kotlin 单测和 `warningsAsErrors` lint 均通过，lint 为零问题。Gradle 问题报告仍记录 15 项由 AGP 9.5.3 引入的 `Configuration.setVisible()` 弃用提示；报告的位置全部指向 Android Gradle Plugin，而不是应用或构建脚本。Android SDK 当前只提供 9.6 预览版，因此不以预览版 AGP 替代稳定版本。
 
-首次桌面 Release Draft 显示 `untagged-*`：已存在于远端的 Beta 6 标签没有通过 `gh release create --verify-tag` 绑定。其七项桌面附件完整上传，签名的 Windows 更新包使用仓库公钥验证。发布前应将桌面 Draft 绑定到已核实的 `v0.2.0-beta.6`，并修复 Release 工作流以拒绝缺失标签。
+远端已有 Beta 6 标签时，桌面草稿的下载表仍一度出现 `untagged-*` 临时链接。发布时核对远端标签指向的提交，按原草稿 ID 绑定 `v0.2.0-beta.6`，再按正式标签写入下载表。[桌面预发布页](https://github.com/vnt-dev/vnt-remote/releases/tag/v0.2.0-beta.6)的六个下载链接均与两端公开附件地址一致。Windows 更新包已用仓库公钥验签。
 
-APK 的 16 KB 和 JNI 构建校验通过，正式签名包的上传与更新渠道还须在远端发布流水线完成后核验。Android 手动配置页的语义分类与行级版本检查已通过；实体 Android 设备仍待验收。桌面工作流在安卓 Release 发布后查询同名标签，并在生成下载表时更新两种 ABI 的 Android APK 链接。
+[安卓预发布页](https://github.com/vnt-dev/vnt-remote-app/releases/tag/v0.2.0-beta.6)的 `build-info.txt` 记录应用提交 `c39fc47` 和桌面核心 `a11e59f`。两种 ABI 的发布 APK 均通过版本、JNI、MediaCodec 链接、16 KB 对齐和签名校验，证书与 `v0.1.0` 相同。两端的 11 个附件均可匿名下载，SHA-256 与 GitHub 记录一致。发布后两个仓库的 `/releases/latest` 都返回 `v0.1.0`。Android 手动配置页的语义分类与行级版本检查已通过。实体 Android 设备仍待验收。
 
 ## Consequences
 
