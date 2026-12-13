@@ -16,8 +16,9 @@ parser.add_argument("--abis", nargs="+", default=["arm64-v8a", "x86_64"],
 parser.add_argument("--sdk", type=Path, default=Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk")))
 args = parser.parse_args()
 ndk = args.sdk / "ndk/28.2.13676358/toolchains/llvm/prebuilt"
-toolchain = next(ndk.glob("*/bin/llvm-readelf"))
-nm = toolchain.with_name("llvm-nm")
+suffix = ".exe" if os.name == "nt" else ""
+toolchain = next(ndk.glob(f"*/bin/llvm-readelf{suffix}"))
+nm = toolchain.with_name(f"llvm-nm{suffix}")
 expected = {"nativeCreate", "nativeCommand", "nativeInput", "nativeReadAudio", "nativeSurface", "nativeDestroy"}
 with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory(prefix="vnt-native-check-") as temp:
     packaged_abis = {name.split("/")[1] for name in apk.namelist()

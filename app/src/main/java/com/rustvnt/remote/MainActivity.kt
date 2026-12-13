@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
+import androidx.core.graphics.toColorInt
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -52,7 +53,24 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.enableEdgeToEdge(window)
         binding = ActivityMainBinding.inflate(layoutInflater); setContentView(binding.root)
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "未知"
+        binding.navigationVersion.text = getString(R.string.navigation_version, version)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val types = WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime() or
+                (if (appliedFullscreen == true) 0 else WindowInsetsCompat.Type.systemBars())
+            val safe = insets.getInsets(types)
+            for (view in listOf(binding.workspaceFrame, binding.sideDrawer)) {
+                val params = view.layoutParams as androidx.drawerlayout.widget.DrawerLayout.LayoutParams
+                if (params.leftMargin != safe.left || params.topMargin != safe.top ||
+                    params.rightMargin != safe.right || params.bottomMargin != safe.bottom) {
+                    params.setMargins(safe.left, safe.top, safe.right, safe.bottom)
+                    view.layoutParams = params
+                }
+            }
+            insets
+        }
         model = ViewModelProvider(this)[RemoteModel::class.java]
         input = InputBatch(model); binding.remoteCanvas.bind(model,input)
         clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -142,38 +160,26 @@ class MainActivity : AppCompatActivity() {
     private fun applyRemoteLayout(showRemote:Boolean) {
         if (!showRemote) {workspaceState.remoteFullscreen=false;workspaceState.fullscreenActions=false}
         val fullscreen=showRemote && workspaceState.remoteFullscreen
-        val orientation=if(showRemote) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val orientation=if(resources.configuration.smallestScreenWidthDp >= 600 || isInMultiWindowMode)
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else if(showRemote) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         if (requestedOrientation!=orientation) requestedOrientation=orientation
         binding.remoteHeader.visibility=if(fullscreen)View.GONE else View.VISIBLE
         binding.remoteStats.visibility=if(fullscreen)View.GONE else View.VISIBLE
         binding.inputHint.visibility=if(fullscreen)View.GONE else View.VISIBLE
         binding.remoteActionScroll.visibility=if(fullscreen && !workspaceState.fullscreenActions)View.GONE else View.VISIBLE
         binding.fullscreenControls.visibility=if(fullscreen)View.VISIBLE else View.GONE
-        val cutout=ViewCompat.getRootWindowInsets(binding.root)?.getInsets(WindowInsetsCompat.Type.displayCutout())
         val padding=widgets.dp(4)
         binding.fullscreenControls.setPadding(padding,padding,padding,padding)
-        binding.remoteViewport.setPadding(
-            if(fullscreen)cutout?.left ?: 0 else 0,
-            if(fullscreen)cutout?.top ?: 0 else 0,
-            if(fullscreen)cutout?.right ?: 0 else 0,
-            if(fullscreen)cutout?.bottom ?: 0 else 0,
-        )
         binding.fullscreenMenu.text=if(workspaceState.fullscreenActions)"收起操作" else "操作"
         binding.remoteActions.findViewById<MaterialButton>(R.id.fullscreenToggle)?.visibility=if(fullscreen)View.GONE else View.VISIBLE
         binding.remoteActions.findViewById<MaterialButton>(R.id.keyboardToggle)?.visibility=if(fullscreen || model.viewOnly)View.GONE else View.VISIBLE
         if (appliedFullscreen!=fullscreen) {
-            // DrawerLayout keeps legacy inset margins after bars disappear; clear them
-            // so the video viewport can use the entire window in immersive mode.
-            binding.root.fitsSystemWindows=!fullscreen
-            if(fullscreen) {
-                (binding.workspaceFrame.layoutParams as androidx.drawerlayout.widget.DrawerLayout.LayoutParams).apply {setMargins(0,0,0,0)}
-                binding.workspaceFrame.requestLayout()
-            }
+            appliedFullscreen=fullscreen
             ViewCompat.requestApplyInsets(binding.root)
             val controller=WindowCompat.getInsetsController(window,binding.root)
             controller.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if(fullscreen)controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
-            appliedFullscreen=fullscreen
         }
     }
     private fun update(event: String) {
@@ -186,20 +192,25 @@ class MainActivity : AppCompatActivity() {
         workspace.setSessionVisible(showRemote)
         applyRemoteLayout(showRemote)
         val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val lightSystemBars = !showRemote && !dark && Build.VERSION.SDK_INT >= 26
         WindowCompat.getInsetsController(window,binding.root).apply {
-            isAppearanceLightStatusBars = !showRemote && !dark
-            isAppearanceLightNavigationBars = !showRemote && !dark
+            isAppearanceLightStatusBars = lightSystemBars
+            isAppearanceLightNavigationBars = lightSystemBars
         }
-        binding.root.setStatusBarBackgroundColor(if(showRemote) Color.parseColor("#0F1218") else widgets.color(R.color.vnt_surface))
-        binding.root.setBackgroundColor(if(showRemote) Color.parseColor("#0F1218") else widgets.color(R.color.vnt_bg))
-        window.statusBarColor = if(showRemote) Color.parseColor("#0F1218") else widgets.color(R.color.vnt_surface)
-        window.navigationBarColor = if(showRemote || Build.VERSION.SDK_INT<27) Color.parseColor("#0F1218") else widgets.color(R.color.vnt_bg)
+        val barBackground = if(showRemote || (Build.VERSION.SDK_INT < 26 && !dark))
+            "#0F1218".toColorInt() else widgets.color(R.color.vnt_bg)
+        binding.root.setBackgroundColor(barBackground)
+        binding.workspaceFrame.setBackgroundColor(if(showRemote) "#0F1218".toColorInt() else widgets.color(R.color.vnt_bg))
         if (showRemote) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding.remoteTitle.text = model.connectionName
         binding.remoteState.text = if (model.switching) "正在切屏" else model.status
         val s=model.stats; val r=model.renderStats
-        binding.remoteStats.text = String.format(Locale.ROOT,"%s  ·  %d FPS  ·  RTT %d ms  ·  %d kbps  ·  排队 %.1f ms",
-            model.info?.optString("codec")?.uppercase() ?: "",r.optInt("renderFps"),s.optInt("rttMs"),s.optInt("serverBitrateKbps"),r.optDouble("queueMs",0.0))
+        val encoder=s.optJSONObject("encoder")
+        val encoderText=encoder?.optString("name").orEmpty().let { name ->
+            if(name.isEmpty()) "" else "  ·  $name（${if(encoder?.optBoolean("hardware")==true) "硬编" else "软编"}）"
+        }
+        binding.remoteStats.text = String.format(Locale.ROOT,"%s  ·  %d FPS  ·  RTT %d ms  ·  %d kbps  ·  排队 %.1f ms%s",
+            (model.screen?.optString("codec") ?: model.info?.optString("codec")).orEmpty().uppercase(Locale.ROOT),r.optInt("renderFps"),s.optInt("rttMs"),s.optInt("serverBitrateKbps"),r.optDouble("queueMs",0.0),encoderText)
         model.screen?.let { binding.remoteCanvas.remoteSize(it.optInt("width",1920),it.optInt("height",1080)) }
         updateViewControls()
         for (i in 0 until binding.remoteActions.childCount) {
@@ -267,7 +278,7 @@ class MainActivity : AppCompatActivity() {
             model.clipboard()
         }.apply{tag="clipboard"})
         for (i in 0 until actions.childCount) (actions.getChildAt(i) as? MaterialButton)?.apply {
-            setTextColor(Color.parseColor("#A2ABBD")); iconTint=android.content.res.ColorStateList.valueOf(Color.parseColor("#A2ABBD"))
+            setTextColor("#A2ABBD".toColorInt()); iconTint=android.content.res.ColorStateList.valueOf("#A2ABBD".toColorInt())
         }
         binding.remoteCanvas.onViewChanged=::updateViewControls
         updateViewControls()
@@ -295,7 +306,7 @@ class MainActivity : AppCompatActivity() {
             text=message;textSize=14f;setTextColor(Color.WHITE);gravity=android.view.Gravity.CENTER
             maxWidth=resources.displayMetrics.widthPixels-widgets.dp(48)
             setPadding(widgets.dp(18),widgets.dp(12),widgets.dp(18),widgets.dp(12))
-            background=android.graphics.drawable.GradientDrawable().apply {setColor(Color.parseColor("#ED202630"));cornerRadius=widgets.dp(10).toFloat()}
+            background=android.graphics.drawable.GradientDrawable().apply {setColor("#ED202630".toColorInt());cornerRadius=widgets.dp(10).toFloat()}
         }
         // Text-only platform toasts ignore gravity on Android 11+; a foreground custom toast stays centered.
         centerToast=Toast(this).apply {view=content;duration=Toast.LENGTH_SHORT;setGravity(android.view.Gravity.CENTER,0,0);show()}

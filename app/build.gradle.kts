@@ -14,7 +14,9 @@ abstract class BuildRustTask @Inject constructor(private val executor: ExecOpera
     @get:OutputDirectory abstract val jniDirectory: DirectoryProperty
     @get:LocalState abstract val cargoDirectory: DirectoryProperty
     @TaskAction fun buildNative() {
-        val cargo = File(System.getProperty("user.home"), ".cargo/bin/cargo")
+        val cargoHome = System.getenv("CARGO_HOME")?.let(::File)
+            ?: File(System.getProperty("user.home"), ".cargo")
+        val cargo = File(cargoHome, "bin/${if (File.separatorChar == '\\') "cargo.exe" else "cargo"}")
         check(cargo.isFile) { "Install Rust and cargo-ndk; see README.md" }
         val args = mutableListOf(cargo.absolutePath, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "24",
             "-o", jniDirectory.get().asFile.absolutePath, "build", "--locked", "-p", "vnt-android")
@@ -27,15 +29,16 @@ abstract class BuildRustTask @Inject constructor(private val executor: ExecOpera
             environment("CARGO_TARGET_DIR", cargoDirectory.get().asFile.absolutePath)
             environment("CARGO_PROFILE_DEV_OPT_LEVEL", "2")
             environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--no-undefined")
-            environment("PATH", "${cargo.parent}:${System.getenv("PATH")}")
+            environment("PATH", "${cargo.parent}${File.pathSeparator}${System.getenv("PATH")}")
         }.assertNormalExitValue()
     }
 }
 val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 val rustDirectory = providers.gradleProperty("vnt.rustDir").orElse(local.getProperty("vnt.rustDir")
-    ?: rootProject.file("../../RustroverProjects/vnt-remote").absolutePath)
+    ?: rootProject.file("../vnt-remote").absolutePath)
 val androidSdk = local.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     ?: error("Set sdk.dir in local.properties or ANDROID_HOME")
+val splitApks = providers.gradleProperty("vnt.splitApks").orNull == "true"
 val releaseStore = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS")
@@ -54,9 +57,9 @@ android {
         applicationId = "com.rustvnt.remote"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionCode = 2
+        versionName = "0.2.0"
+        if (!splitApks) ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -77,7 +80,7 @@ android {
     }
     splits {
         abi {
-            isEnable = providers.gradleProperty("vnt.splitApks").orNull == "true"
+            isEnable = splitApks
             reset()
             include("arm64-v8a", "x86_64")
             isUniversalApk = false
@@ -89,6 +92,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     packaging { jniLibs { useLegacyPackaging = false } }
+    lint { warningsAsErrors = true }
 }
 androidComponents {
     onVariants { variant ->
@@ -112,11 +116,11 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
-    implementation("androidx.drawerlayout:drawerlayout:1.1.1")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2")
+    implementation(libs.androidx.drawerlayout)
+    implementation(libs.androidx.lifecycle.viewmodel)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation("androidx.test:core:1.7.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
 }

@@ -6,6 +6,8 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -17,6 +19,34 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceInstrumentedTest {
+    @Test fun workspaceAvoidsSystemBarsAndLargeScreensKeepSystemOrientation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            repeat(40) {
+                var ready = false
+                scenario.onActivity { activity ->
+                    val root = activity.findViewById<View>(R.id.root)
+                    val frame = activity.findViewById<View>(R.id.workspaceFrame)
+                    val toolbar = activity.findViewById<View>(R.id.homeToolbar)
+                    val scroll = activity.findViewById<View>(R.id.homeScroll)
+                    val insets = ViewCompat.getRootWindowInsets(root)
+                    if (insets != null && frame.width > 0 && scroll.height > 0) {
+                        val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                        assertTrue(frame.left >= safe.left && frame.top >= safe.top)
+                        assertTrue(frame.right <= root.width - safe.right && frame.bottom <= root.height - safe.bottom)
+                        assertTrue("toolbar must not cover the form", scroll.top >= toolbar.bottom)
+                        assertEquals(if(activity.resources.configuration.smallestScreenWidthDp >= 600 || activity.isInMultiWindowMode)
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+                        ready = true
+                    }
+                }
+                if (ready) return@use
+                Thread.sleep(100)
+            }
+            fail("workspace did not finish applying system insets")
+        }
+    }
+
     @Test fun fourSidebarPagesKeepConnectionDraftAndBackClosesDrawerFirst() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

@@ -14,6 +14,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.core.graphics.withSave
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -317,26 +318,27 @@ class RemoteCanvas @JvmOverloads constructor(context: Context, attrs: AttributeS
         private fun drawMouse(canvas:Canvas) {
             if(!showFloatingMouse)return
             val b=floatingMouseBounds;val split=b.top+b.height()*.625f
-            val save=canvas.save()
-            val path=android.graphics.Path().apply {addRoundRect(b,32*density,32*density,android.graphics.Path.Direction.CW)}
-            canvas.clipPath(path)
-            mousePaint.style=Paint.Style.FILL;mousePaint.color=Color.argb(155,30,36,48)
-            canvas.drawRect(b,mousePaint)
-            for(button in 1..2)if(mouseTouches.values.any {it.role==button}) {
-                mousePaint.color=Color.argb(190,93,124,255)
-                canvas.drawRect(if(button==1)b.left else b.centerX(),b.top,if(button==1)b.centerX() else b.right,split,mousePaint)
+            canvas.withSave {
+                val density=this@RemoteCanvas.density
+                val path=android.graphics.Path().apply {addRoundRect(b,32*density,32*density,android.graphics.Path.Direction.CW)}
+                canvas.clipPath(path)
+                mousePaint.style=Paint.Style.FILL;mousePaint.color=Color.argb(155,30,36,48)
+                canvas.drawRect(b,mousePaint)
+                for(button in 1..2)if(mouseTouches.values.any {it.role==button}) {
+                    mousePaint.color=Color.argb(190,93,124,255)
+                    canvas.drawRect(if(button==1)b.left else b.centerX(),b.top,if(button==1)b.centerX() else b.right,split,mousePaint)
+                }
+                mousePaint.color=Color.argb(190,220,228,245);mousePaint.strokeWidth=1.5f*density
+                canvas.drawLine(b.centerX(),b.top,b.centerX(),split,mousePaint)
+                canvas.drawLine(b.left,split,b.right,split,mousePaint)
+                mousePaint.textSize=14*density;mousePaint.textAlign=Paint.Align.CENTER
+                canvas.drawText("左",b.left+b.width()*.25f,b.top+b.height()*.34f,mousePaint)
+                canvas.drawText("右",b.left+b.width()*.75f,b.top+b.height()*.34f,mousePaint)
+                for(offset in -1..1) {
+                    val y=split+(b.bottom-split)*.5f+offset*5*density
+                    canvas.drawLine(b.centerX()-12*density,y,b.centerX()+12*density,y,mousePaint)
+                }
             }
-            mousePaint.color=Color.argb(190,220,228,245);mousePaint.strokeWidth=1.5f*density
-            canvas.drawLine(b.centerX(),b.top,b.centerX(),split,mousePaint)
-            canvas.drawLine(b.left,split,b.right,split,mousePaint)
-            mousePaint.textSize=14*density;mousePaint.textAlign=Paint.Align.CENTER
-            canvas.drawText("左",b.left+b.width()*.25f,b.top+b.height()*.34f,mousePaint)
-            canvas.drawText("右",b.left+b.width()*.75f,b.top+b.height()*.34f,mousePaint)
-            for(offset in -1..1) {
-                val y=split+(b.bottom-split)*.5f+offset*5*density
-                canvas.drawLine(b.centerX()-12*density,y,b.centerX()+12*density,y,mousePaint)
-            }
-            canvas.restoreToCount(save)
             mousePaint.style=Paint.Style.STROKE
             canvas.drawRoundRect(b,32*density,32*density,mousePaint)
         }

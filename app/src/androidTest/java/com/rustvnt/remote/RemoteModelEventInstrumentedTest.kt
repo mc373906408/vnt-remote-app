@@ -78,6 +78,39 @@ class RemoteModelEventInstrumentedTest {
         screens(model, 2, 1, 1, 2)
         assertEquals(2, model.screen!!.getInt("generation"))
     }
+
+    @Test fun encoderStatsFollowScreenGenerationAndRejectLateReports() = withModel { model ->
+        connecting(model, 1)
+        connected(model, 1)
+        fun stats(id: Int, generation: Int, name: String) = model.onEvent("client://stats", JSONObject()
+            .put("epoch", 1).put("streamId", id).put("generation", generation)
+            .put("encoder", JSONObject().put("name", name).put("hardware", true)).toString())
+        stats(1, 1, "NVENC H.264")
+        assertEquals("NVENC H.264", model.stats.getJSONObject("encoder").getString("name"))
+        stats(2, 1, "Other screen")
+        assertEquals("NVENC H.264", model.stats.getJSONObject("encoder").getString("name"))
+        screens(model, 1, 2, 1, 2)
+        assertEquals(0, model.stats.length())
+        stats(1, 1, "Late report")
+        assertEquals(0, model.stats.length())
+        stats(1, 2, "MF H.264")
+        assertEquals("MF H.264", model.stats.getJSONObject("encoder").getString("name"))
+        connecting(model, 2)
+        assertEquals(0, model.stats.length())
+    }
+
+    @Test fun streamResetUpdatesFormatWithoutAcceptingOlderGeneration() = withModel { model ->
+        connecting(model, 1)
+        connected(model, 1)
+        model.onEvent("client://media", """{"epoch":1,"type":"streamInfo","streamId":1,"generation":2,"codec":"hevc","width":1280,"height":720,"fps":60,"hardware":true,"videoFormat":0,"videoFormatReason":"SDR 4:2:0"}""")
+        assertEquals("hevc", model.screen!!.getString("codec"))
+        assertEquals(1280, model.screen!!.getInt("width"))
+        assertEquals("SDR 4:2:0", model.screen!!.getString("videoFormatReason"))
+        model.onEvent("client://media", """{"epoch":1,"type":"streamInfo","streamId":1,"generation":1,"codec":"h264","width":1920}""")
+        assertEquals(2, model.screen!!.getInt("generation"))
+        assertEquals("hevc", model.screen!!.getString("codec"))
+        assertEquals(1280, model.screen!!.getInt("width"))
+    }
     @Test fun audioRecoveryClearsInitializationAndPreservesControlStatus() = withModel { model ->
         connecting(model, 1)
         connected(model, 1)

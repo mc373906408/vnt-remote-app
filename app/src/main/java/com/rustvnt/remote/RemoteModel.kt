@@ -128,6 +128,9 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
                     .put("serverConfigId", connection.opt("serverConfigId") ?: JSONObject.NULL)
                     .put("serverNodeId", connection.opt("serverNodeId") ?: JSONObject.NULL)
                     .put("serverNetworkCode", connection.opt("serverNetworkCode") ?: JSONObject.NULL)
+                    .put("encoderMode", quality.optString("encoderMode", ConnectionDefaults.ENCODER_MODE))
+                    // MediaCodec probing currently verifies SDR 4:2:0 only.
+                    .put("chromaSampling", "420").put("hdr", false).put("mouseMode", "absolute")
                     .put("colorDepth", quality.optInt("colorDepth",24)).put("showWallpaper", quality.optBoolean("showWallpaper",true)).put("dragFullWindows", quality.optBoolean("dragFullWindows",false))
                     .put("fecEnabled", quality.optBoolean("fec", ConnectionDefaults.FEC)).put("resolutionMode", quality.optString("resolutionMode","scale"))
                     .put("targetWidth", width).put("targetHeight", height).put("fps", fps)
@@ -171,6 +174,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
         if (event == "client://connecting") {
             audio.close(); remoteAudioReason = ""; localAudioReason = ""; desktopReasons.clear()
             probing = false; epoch = value.getLong("epoch"); connecting = true; info = null; controlOnline = false; switching = false
+            stats = JSONObject(); renderStats = JSONObject(); decoder = ""
             // Decoder fallback also starts a new epoch, without going through connect().
             screens = JSONArray(); activeStream = 0; revision = 0
             receivedScreensState = false; receivedControlState = false
@@ -193,7 +197,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
             }
             "client://closed" -> { viewState.reset(); info = null; connecting = false; controlOnline = false; switching = false; status = value.optString("reason", "连接已结束"); audio.close(); remoteAudioReason = ""; localAudioReason = ""; desktopReasons.clear() }
             "client://error" -> { switching = false; error = value.optString("reason"); if (connecting && info == null) connecting = false }
-            "client://stats" -> stats = value
+            "client://stats" -> if (matchesScreen(value)) stats = value
             "client://renderStats" -> renderStats = value
             "client://decoder" -> decoder = value.optString("name")
             "client://clipboard" -> clipboardText = value.optString("text")
@@ -205,10 +209,16 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
                 remoteAudioReason = reason
             }
             "client://media" -> when (value.optString("type")) {
-                "screensState" -> { receivedScreensState = true; screens = value.getJSONArray("screens"); activeStream = value.optInt("activeStreamId"); revision = value.optLong("revision"); switching = false }
+                "screensState" -> {
+                    receivedScreensState = true; screens = value.getJSONArray("screens"); activeStream = value.optInt("activeStreamId"); revision = value.optLong("revision"); switching = false
+                    if (!matchesScreen(stats)) stats = JSONObject()
+                }
                 "streamInfo" -> {
                     (0 until screens.length()).map { screens.getJSONObject(it) }.firstOrNull { it.optInt("streamId") == value.optInt("streamId") }?.let { screen ->
-                        listOf("generation", "width", "height", "codec", "fps").forEach { if (value.has(it)) screen.put(it, value.get(it)) }
+                        if (value.optInt("generation") >= screen.optInt("generation")) {
+                            listOf("generation", "width", "height", "codec", "fps", "hardware", "videoFormat", "videoFormatReason").forEach { if (value.has(it)) screen.put(it, value.get(it)) }
+                            if (!matchesScreen(stats)) stats = JSONObject()
+                        }
                     }
                 }
                 "transportState" -> if (value.optInt("kind") == 0) {
@@ -225,5 +235,8 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
         }
         listener?.invoke(event)
     }
+    private fun matchesScreen(value: JSONObject): Boolean = screen?.let {
+        value.optInt("streamId", -1) == activeStream && value.optInt("generation", -1) == it.optInt("generation")
+    } ?: false
     override fun onCleared() { ++probeGeneration; probeWorker.shutdownNow(); audio.close(); bridge.close(); listener = null }
 }

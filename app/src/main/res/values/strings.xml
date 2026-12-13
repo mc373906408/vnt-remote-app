@@ -1,3 +1,18 @@
 <resources>
-    <string name="app_name">VNTRemote</string>
+    <string name="app_name" translatable="false">VNT Remote</string>
+    <string name="navigation_version">VNT Remote v%1$s · Android</string>
+    <string name="open_navigation">打开侧边栏</string>
+    <string name="remote_control">远程控制</string>
+    <string name="disconnect">断开</string>
+    <string name="remote_desktop">远程桌面</string>
+    <string name="remote_actions">操作</string>
+    <string name="toggle_remote_actions">显示或隐藏远控操作栏</string>
+    <string name="exit_fullscreen">退出全屏</string>
+    <string name="keyboard">键盘</string>
+    <string name="move_picture">移动画面</string>
+    <string name="input_hint">单指移动 · 悬浮鼠标点击 · 双指滚动 / 缩放</string>
+    <string name="workspace">工作空间</string>
+    <string name="devices">设备列表</string>
+    <string name="settings">设置</string>
+    <string name="servers">服务端</string>
 </resources>

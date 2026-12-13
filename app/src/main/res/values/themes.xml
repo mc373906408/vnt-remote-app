@@ -5,6 +5,7 @@
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondary">@color/vnt_brand</item>
         <item name="android:colorBackground">@color/vnt_bg</item>
+        <item name="android:windowBackground">@null</item>
         <item name="colorSurface">@color/vnt_surface</item>
         <item name="colorOnSurface">@color/vnt_text</item>
         <item name="colorOnBackground">@color/vnt_text</item>
@@ -12,8 +13,6 @@
         <item name="android:textColorSecondary">@color/vnt_text_2</item>
         <item name="colorControlNormal">@color/vnt_text_2</item>
         <item name="android:windowLightStatusBar">@bool/vnt_light_system_bars</item>
-        <item name="android:statusBarColor">@color/vnt_surface</item>
-        <item name="android:navigationBarColor">@color/vnt_bg</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="materialButtonStyle">@style/Widget.VNTRemote.Button</item>

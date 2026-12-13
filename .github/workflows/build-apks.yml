@@ -11,7 +11,7 @@ on:
         options: [debug, release]
         default: debug
       rust_ref:
-        description: Rust core branch, tag or commit (empty uses VNT_RUST_REF or master)
+        description: Rust core branch, tag or commit (empty uses VNT_RUST_REF or v0.2.0-beta.5)
         type: string
         required: false
 
@@ -31,7 +31,7 @@ jobs:
     env:
       BUILD_TYPE: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || inputs.build_type || 'release' }}
       RUST_REPOSITORY: ${{ vars.VNT_RUST_REPOSITORY || 'vnt-dev/vnt-remote' }}
-      RUST_REF: ${{ inputs.rust_ref || vars.VNT_RUST_REF || 'master' }}
+      RUST_REF: ${{ inputs.rust_ref || vars.VNT_RUST_REF || 'v0.2.0-beta.5' }}
     steps:
       - name: Check out Android app
         uses: actions/checkout@v6
@@ -70,11 +70,13 @@ jobs:
       - name: Record source revisions
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
           {
             echo "Android: $GITHUB_SHA"
             echo "Rust repository: $RUST_REPOSITORY"
             echo "Rust commit: $(git -C rust-core rev-parse HEAD)"
+            python3 scripts/apply-rust-patches.py rust-core
             echo "Build type: $BUILD_TYPE"
           } | tee dist/build-info.txt >> "$GITHUB_STEP_SUMMARY"
 
@@ -92,7 +94,14 @@ jobs:
           packages: platform-tools
 
       - name: Install Android SDK and NDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+        run: |
+          if command -v android >/dev/null 2>&1; then
+            android --sdk="$ANDROID_HOME" sdk install platforms/android-37.0
+            android --sdk="$ANDROID_HOME" sdk install build-tools/36.0.0
+            android --sdk="$ANDROID_HOME" sdk install ndk/28.2.13676358
+          else
+            sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          fi
 
       - name: Install Rust and cargo-ndk
         shell: bash
@@ -119,7 +128,7 @@ jobs:
           variant="${BUILD_TYPE^}"
           ./gradlew --no-daemon --no-configuration-cache \
             -Pvnt.rustDir="$GITHUB_WORKSPACE/rust-core" -Pvnt.splitApks=true \
-            ":app:assemble$variant" :app:testDebugUnitTest
+            ":app:assemble$variant" :app:testDebugUnitTest :app:lintDebug
 
       - name: Verify and collect APKs
         shell: bash
@@ -128,7 +137,8 @@ jobs:
           for abi in arm64-v8a x86_64; do
             apk="app/build/outputs/apk/$BUILD_TYPE/app-$abi-$BUILD_TYPE.apk"
             python3 scripts/check-native.py "$apk" --abis "$abi"
-            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+            java --enable-native-access=ALL-UNNAMED \
+              -jar "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" verify --verbose "$apk"
             cp "$apk" "dist/VNTRemote-$abi-$BUILD_TYPE.apk"
           done
           cd dist
