@@ -25,7 +25,9 @@ abstract class BuildRustTask @Inject constructor(private val executor: ExecOpera
             workingDir(rustRoot.get())
             commandLine(args)
             environment("ANDROID_HOME", sdkRoot.get())
-            environment("ANDROID_NDK_HOME", File(sdkRoot.get(), "ndk/${ndkRevision.get()}").absolutePath)
+            val ndkPath = File(sdkRoot.get(), "ndk/${ndkRevision.get()}").absolutePath
+            environment("ANDROID_NDK_HOME", ndkPath)
+            environment("ANDROID_NDK_ROOT", ndkPath)
             environment("CARGO_TARGET_DIR", cargoDirectory.get().asFile.absolutePath)
             environment("CARGO_PROFILE_DEV_OPT_LEVEL", "2")
             environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--no-undefined")

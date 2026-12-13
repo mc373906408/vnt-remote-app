@@ -88,9 +88,8 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          # Override the default "tools platform-tools"; the legacy tools package is no longer available.
           packages: platform-tools
 
       - name: Install Android SDK and NDK
