@@ -18,7 +18,7 @@ Manifest 不声明固定方向。小屏单窗口继续按页面请求主页竖�
 
 应用配置依赖 Android Keystore，不具备跨设备密钥迁移流程。旧版 fullBackupContent 与 Android 12 起的 cloud-backup / device-transfer 均显式排除应用存储域，并保留 allowBackup=false。SecureStore 保留同步 commit 及其布尔结果检查，写入失败仍向调用方报告错误。该方法单独标注不适用的 UseKtx 建议并注明原因；没有关闭项目级检查或建立 lint baseline。
 
-原生桌面音频的 PCM 转换、重采样和 Player 只在 Windows、macOS 或单元测试中编译；安卓保留自身的 Opus、抖动缓冲和 AudioTrack 适配。VNT 客户端从不构造的旧 FastReg 请求分支只参与线格式回归，生产响应解码保持可用。这些修复由 scripts/rust-patches/0002-android-platform-code.patch 与固定 Rust 基线一起构建，补丁哈希进入构建记录。
+原生桌面音频的 PCM 转换、重采样和 Player 只在 Windows、macOS 或单元测试中编译。安卓保留自身的 Opus、抖动缓冲和 AudioTrack 适配。VNT 客户端从不构造的旧 FastReg 请求分支只参与线格式回归，生产响应解码保持可用。修复已包含在 Rust 核心 Beta 6 中，构建来源见[安卓与桌面同步预发布](../process/2026-12-13-android-prerelease.md)。
 
 lint 将警告视为错误，CI 每次打包运行 lintDebug。JDK 25 的签名检查通过 java --enable-native-access=ALL-UNNAMED 显式开启 Conscrypt 所需的原生访问，不再依赖 SDK 启动脚本的默认 JVM 权限。
 
