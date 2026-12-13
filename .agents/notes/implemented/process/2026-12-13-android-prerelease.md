@@ -23,7 +23,7 @@ Status: implemented
 
 桌面标签指向 `a11e59f4ecc8fbe8307827300171aa9d7698741f`。两个旧补丁在该提交的反向检查通过。使用该核心构建的两个 Debug APK 均为 `0.2.0-beta.6`，版本号 3，JNI、MediaCodec 链接和 16 KB 对齐检查通过。Gradle 9.9.4 单测 23 项通过，lint 无问题；集成测试 APK 亦通过编译。本地工作流版本检查接受两个 Beta ABI，并拒绝不匹配的正式标签。模拟执行创建和重跑分支，验证预发布、正式版及带构建元数据的正式版标记。
 
-首次 Android 线上构建执行到 `lintDebug` 时，AGP 9.5.3 判定 Gradle 9.6 早于要求的 9.9.4 并失败；构建同时显示预装 `ANDROID_NDK_ROOT` 与指定的 `ANDROID_NDK_HOME` 指向不同 NDK，且 `setup-android@v3` 触发 Node.js 20 弃用通知。将 Wrapper 升至 SHA-256 校验的 Gradle 9.9.4，同时传递一致的两个 NDK 路径，升级 `setup-android@v4` 后，本机重跑 Debug 与仪器测试 APK 构建、23 项 Kotlin 单测和 `warningsAsErrors` lint 均通过，lint 为零问题。Gradle 问题报告仍记录 15 项由 AGP 9.5.3 引入的 `Configuration.setVisible()` 弃用提示；报告的位置全部指向 Android Gradle Plugin，而不是应用或构建脚本。Android SDK 当前只提供 9.6 预览版，因此不以预览版 AGP 替代稳定版本。
+首次 Android 线上构建执行到 `lintDebug` 时，AGP 9.5.3 判定 Gradle 9.6 早于要求的 9.9.4 并失败；构建同时显示预装 `ANDROID_NDK_ROOT` 与指定的 `ANDROID_NDK_HOME` 指向不同 NDK，且 `setup-android@v3` 触发 Node.js 20 弃用通知。将 Wrapper 升至 SHA-256 校验的 Gradle 9.9.4，同时传递一致的两个 NDK 路径，升级 `setup-android@v4` 后，本机重跑 Debug 与仪器测试 APK 构建、23 项 Kotlin 单测和 `warningsAsErrors` lint 均通过，lint 为零问题。AGP 9.5.3 的 Gradle 问题报告仍记录 15 项 `Configuration.setVisible()` 弃用提示，诊断均指向 `com.android.internal.application`。为遵守要求修复构建工具警告，将独立 Android PR 的 AGP 版本临时升级至 9.6.0-alpha09 进行 CI 验证；该预览插件尚未经过本项目认证。
 
 远端已有 Beta 6 标签时，桌面草稿的下载表仍一度出现 `untagged-*` 临时链接。发布时核对远端标签指向的提交，按原草稿 ID 绑定 `v0.2.0-beta.6`，再按正式标签写入下载表。[桌面预发布页](https://github.com/vnt-dev/vnt-remote/releases/tag/v0.2.0-beta.6)的六个下载链接均与两端公开附件地址一致。Windows 更新包已用仓库公钥验签。
 
