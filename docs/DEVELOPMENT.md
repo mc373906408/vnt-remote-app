@@ -13,7 +13,7 @@ Rust 核心位于独立仓库 `vnt-dev/vnt-remote`。安卓 Beta 6 的 GitHub Ac
 ## 构建
 
 
-安装当前稳定版 Rust、Android SDK 37、NDK 28.2.13676358、JDK 25。此工程使用 AGP 内置 Kotlin 支持。
+安装当前稳定版 Rust、Android SDK 37、NDK 28.2.13676358、JDK 25。此工程使用 AGP 9.5.3 内置的 Kotlin 支持，并在 `build.gradle.kts` 中指定 Kotlin Gradle 插件 2.5.0，以避免默认插件的 Gradle 弃用 API。
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
