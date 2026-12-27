@@ -102,6 +102,31 @@ class ControllerInstrumentedTest {
                 waitFor("$transport must report remote paste failure") {pasteEvents==2}
                 assertEquals("synthetic paste failure",pasteError)
                 var zoomScale=0f;var zoomCenterX=0f;var zoomCenterY=0f;var zoomFrames=0L
+                // Exercise separate layout passes and stats intervals before recreating the Surface.
+                repeat(2) {
+                    for (factor in listOf(1.5f, 1.25f, 0.8f)) {
+                        scenario.onActivity { activity ->
+                            val canvas = activity.findViewById<RemoteCanvas>(R.id.remoteCanvas)
+                            model.viewState.zoomBy(factor)
+                            model.viewState.panBy(60f, -40f)
+                            canvas.refreshView()
+                            zoomFrames = model.renderStats.optLong("framesTotal")
+                        }
+                        waitFor("$transport must keep displaying frames during zoom") {
+                            model.renderStats.optLong("framesTotal") > zoomFrames
+                        }
+                        scenario.onActivity {
+                            assertEquals(epoch, model.epoch)
+                            assertEquals("local zoom must not restart MediaCodec", 0, decoderStarts)
+                        }
+                    }
+                    scenario.onActivity { activity ->
+                        activity.findViewById<RemoteCanvas>(R.id.remoteCanvas).resetZoom()
+                        assertTrue(model.viewState.fitting)
+                        assertEquals(model.viewState.fitScale, model.viewState.scale, 0f)
+                    }
+                    instrumentation.waitForIdleSync()
+                }
                 scenario.onActivity { activity ->
                     val canvas=activity.findViewById<RemoteCanvas>(R.id.remoteCanvas)
                     model.viewState.original();model.viewState.zoomBy(1.25f);canvas.refreshView()
