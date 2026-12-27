@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-AGP 9.5.3、Kotlin Gradle 插件 2.5.0、Core KTX 1.19.1、AppCompat 1.8.0、Material 1.14.0、Lifecycle 2.11.1 和 DrawerLayout 1.2.0 取自稳定版，依赖全部通过版本目录声明。AGP 9.5.3 默认带入的 Kotlin Gradle 插件 2.2.10 调用 Gradle 已弃用的 `Configuration.setVisible()`；升级 Kotlin 插件后保留 AGP 稳定版，不屏蔽 Gradle 弃用检查。布局文案及版本格式放入字符串资源；删除没有引用的模板图标、背景和颜色，保留应用实际使用的 VNT 图标。状态文字最小为 11sp。
+AGP 9.5.3、Kotlin Gradle 插件 2.5.0、Core KTX 1.20.0、AppCompat 1.8.0、Material 1.14.0、Lifecycle 2.11.1 和 DrawerLayout 1.2.0 取自稳定版，依赖全部通过版本目录声明。AGP 9.5.3 默认带入的 Kotlin Gradle 插件 2.2.10 调用 Gradle 已弃用的 `Configuration.setVisible()`；升级 Kotlin 插件后保留 AGP 稳定版，不屏蔽 Gradle 弃用检查。布局文案及版本格式放入字符串资源；删除没有引用的模板图标、背景和颜色，保留应用实际使用的 VNT 图标。状态文字最小为 11sp。
 
 主页的左右分区与工具栏/表单、远控画面与全屏侧栏使用相对位置约束，避免嵌套权重的重复测量。系统栏采用 WindowCompat.enableEdgeToEdge，并由根窗口的 WindowInsets 分发统一设置工作区与抽屉边距；非全屏避开系统栏、刘海与输入法，全屏仅避开刘海与输入法。画面显示和输入继续共用 RemoteCanvas 视口，不在多个层级重复扣除安全区域。
 
