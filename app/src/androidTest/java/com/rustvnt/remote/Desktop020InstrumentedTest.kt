@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class Desktop020InstrumentedTest {
-    @Test fun softwareEncoderNegotiatesAndResumesAcrossTransports() {
+    @Test fun newAndSavedConnectionsResumeOverQuic() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val arguments = InstrumentationRegistry.getArguments()
         val host = arguments.getString("fixtureHost")
@@ -34,7 +34,7 @@ class Desktop020InstrumentedTest {
                 instrumentation.runOnMainSync { detail = "${model.status} / ${model.error} / ${model.renderStats}" }
                 fail("$message: $detail")
             }
-            for (transport in listOf("tcp", "hybrid", "quic")) {
+            for (transport in listOf(null, "tcp", "hybrid", "quic")) {
                 try {
                     scenario.onActivity {
                         // A compatibility check stays below emulator throughput limits.
@@ -42,9 +42,13 @@ class Desktop020InstrumentedTest {
                         val quality = JSONObject().put("encoderMode", "software").put("codec", "h264")
                             .put("width", 640).put("height", 360).put("fps", 15).put("bitrate", 1000)
                             .put("audio", false).put("hardwareDecode", hardwareDecode)
-                        model.connect(JSONObject().put("name", "Desktop 0.2.0 $transport")
+                        val device = JSONObject().put("name", "Desktop 0.2.0")
                             .put("host", host).put("port", 39875).put("password", "android-test")
-                            .put("transport", transport).put("quality", quality))
+                        if (transport != null) {
+                            device.put("transport", transport)
+                            quality.put("transport", transport).put("fec", false)
+                        }
+                        model.connect(device.put("quality", quality))
                     }
                     waitFor("$transport must decode and report its runtime encoder") {
                         model.info != null && model.renderStats.optLong("framesTotal") >= 5 &&
@@ -54,6 +58,7 @@ class Desktop020InstrumentedTest {
                     var frames = 0L
                     scenario.onActivity {
                         assertTrue(model.controlOnline)
+                        assertEquals("quic", model.info!!.getString("transport"))
                         assertEquals("h264", model.info!!.getString("codec"))
                         assertFalse(model.info!!.getBoolean("hardware"))
                         assertEquals(0, model.info!!.getInt("videoFormat"))

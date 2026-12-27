@@ -158,31 +158,33 @@ class WorkspaceUi(
             val body=ui.column();addView(body)
             body.visibility=if(state.advanced)View.VISIBLE else View.GONE
             advanced.setOnClickListener {state.advanced=!state.advanced;advanced.isSelected=state.advanced;body.visibility=if(state.advanced)View.VISIBLE else View.GONE}
-            advancedOptions(body, JSONObject(model.settings.toString()).put("transport",state.transport))
+            val quality = JSONObject(model.settings.toString())
+            advancedUi.build(body, quality) { model.saveSettings(JSONObject(quality.toString())) }
         }
     }
 
     private fun connectionDraft():JSONObject {
         val selected=state.selectedDevice
-        if(selected?.optString("transport")=="vnt")return JSONObject(selected.toString()).put("password",state.password).also {it.remove("quality")}
+        if(selected != null && selected.isVntDevice())return JSONObject(selected.toString()).put("password",state.password).also {it.remove("quality")}
         val parsed=ConnectionAddress.parse(state.address)
         return JSONObject().put("host",parsed.host).put("port",parsed.port).put("password",state.password)
-            .put("transport",state.transport).put("name",selected?.optString("name")?.ifEmpty{parsed.host}?:parsed.host)
+            .put("name",selected?.optString("name")?.ifEmpty{parsed.host}?:parsed.host)
     }
-    private fun displayAddress(entry:JSONObject):String = if(entry.optString("transport")=="vnt")entry.optString("connectionId",entry.optString("serverNodeId"))
+    private fun JSONObject.isVntDevice() = !isNull("serverNodeId")
+    private fun displayAddress(entry:JSONObject):String = if(entry.isVntDevice())entry.optString("connectionId",entry.optString("serverNodeId"))
         else ConnectionAddress.format(entry.optString("host"),entry.optInt("port",29875))
     private fun useDevice(entry:JSONObject, connect:Boolean=false) {
         state.selectedDevice=JSONObject(entry.toString());state.address=displayAddress(entry);state.password=entry.optString("password")
-        if(entry.optString("transport")!="vnt")state.transport=entry.optString("transport","quic")
         entry.optJSONObject("quality")?.let { saved ->
-            val merged=JSONObject(model.settings.toString());saved.keys().forEach { key -> if(key!="transport")merged.put(key,saved.get(key)) }
+            val merged = JSONObject(model.settings.toString())
+            saved.keys().forEach { key -> merged.put(key, saved.get(key)) }
             model.saveSettings(merged)
         }
         state.connectionError="";showPage(0)
         if(connect)model.connect(entry)
     }
     private fun onlineEntry(profile:JSONObject,device:JSONObject):JSONObject = JSONObject()
-        .put("name",device.optString("name")).put("transport","vnt").put("host","vnt").put("port",29875)
+        .put("name",device.optString("name")).put("host","vnt").put("port",29875)
         .put("serverConfigId",profile.optString("configId")).put("serverNodeId",device.optString("id"))
         .put("serverNetworkCode",profile.optString("networkCode")).put("connectionId",device.optString("connectionId")).put("password","")
     private fun chooseDevice() {
@@ -196,12 +198,6 @@ class WorkspaceUi(
         else dialog.setItems(entries.map{it.first}.toTypedArray()){_,index->useDevice(entries[index].second)}
         dialog.show()
     }
-    private fun advancedOptions(parent:LinearLayout, draft:JSONObject) {
-        advancedUi.build(parent,draft,state.selectedDevice?.optString("transport")=="vnt") {
-            state.transport=draft.optString("transport",state.transport)
-            model.saveSettings(JSONObject(draft.toString()).also { it.remove("transport") })
-        }
-    }
     private fun devices(content:LinearLayout) {
         ui.heading(content,"设备列表","保存常用设备的地址与连接方式，一键发起连接。")
         content.addView(ui.button("添加设备",DesktopWidgets.ButtonKind.PRIMARY,R.drawable.ic_plus){editDevice(null)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=ui.dp(20)})
@@ -211,9 +207,8 @@ class WorkspaceUi(
         saved.forEachIndexed {index,entry->
             ui.panel(content) {
                 ui.cardHeading(this,entry.optString("name","远程设备"),displayAddress(entry),R.drawable.ic_monitor)
-                val tags=ui.row();tags.addView(ui.badge(transportLabel(entry.optString("transport"))))
-                tags.addView(ui.badge("自动协商"),LinearLayout.LayoutParams(-2,-2).apply{marginStart=ui.dp(8)})
-                addView(tags);ui.space(this,16)
+                addView(ui.badge(if (entry.isVntDevice()) "VNT 通道" else "QUIC 直连"))
+                ui.space(this,16)
                 val actions=ui.row()
                 actions.addView(ui.button("连接",DesktopWidgets.ButtonKind.PRIMARY,R.drawable.ic_arrow){useDevice(entry,true)},LinearLayout.LayoutParams(0,-2,1f))
                 actions.addView(ui.button("编辑",DesktopWidgets.ButtonKind.GHOST,R.drawable.ic_edit){editDevice(entry)})
@@ -231,7 +226,7 @@ class WorkspaceUi(
         return field
     }
     private fun deviceEditor(content:LinearLayout) {
-        val entry=state.editor;val isVnt=entry.optString("transport")=="vnt"
+        val entry=state.editor;val isVnt=entry.isVntDevice()
         ui.panel(content) {
             ui.cardHeading(this,"设备信息",glyph=R.drawable.ic_monitor)
             val name=draftField(this,"设备名称","name")
@@ -246,8 +241,7 @@ class WorkspaceUi(
             val body=ui.column();addView(body);body.visibility=if(state.editorAdvanced)View.VISIBLE else View.GONE
             advanced.setOnClickListener {state.editorAdvanced=!state.editorAdvanced;body.visibility=if(state.editorAdvanced)View.VISIBLE else View.GONE}
             val quality=entry.optJSONObject("quality") ?: JSONObject(model.settings.toString()).also{entry.put("quality",it)}
-            if(!isVnt)quality.put("transport",entry.optString("transport",quality.optString("transport","quic")))
-            advancedUi.build(body,quality,isVnt) {if(!isVnt)entry.put("transport",quality.optString("transport","quic"))}
+            advancedUi.build(body, quality)
             ui.divider(this)
             fun save(connect:Boolean) {
                 val hostname=host?.edit?.text?.toString()?.trim().orEmpty()
@@ -257,7 +251,7 @@ class WorkspaceUi(
                 val value=JSONObject(entry.toString()).put("name",name.edit.text.toString().trim().ifEmpty{if(isVnt)"VNT 设备" else hostname})
                     .put("password",password.edit.text.toString()).put("port",portValue)
                 value.remove("portText")
-                if(!isVnt)value.put("host",hostname.removeSurrounding("[","]")).put("transport",quality.optString("transport","quic"))
+                if(!isVnt)value.put("host",hostname.removeSurrounding("[","]"))
                 try {model.saveConnection(value);showPage(1);if(connect)useDevice(value,true)} catch(e:Exception){name.wrapper.error=e.message}
             }
             addView(ui.button("保存配置",DesktopWidgets.ButtonKind.PRIMARY,R.drawable.ic_check){save(false)}.apply {id=R.id.deviceSave},LinearLayout.LayoutParams(-1,-2))
@@ -331,7 +325,6 @@ class WorkspaceUi(
         }
     }
     private fun phase(value:String?)=when(value){"connected"->"已连接";"connecting"->"连接中";"reconnecting"->"重新连接";"error"->"连接失败";else->"已停止"}
-    private fun transportLabel(value:String)=when(value){"vnt"->"VNT 通道";"tcp"->"纯 TCP";"hybrid"->"混合 TCP + UDP";else->"QUIC"}
     private fun emptyState(parent:LinearLayout,title:String,subtitle:String,icon:Int,action:String,clicked:()->Unit) {
         ui.panel(parent) {
             val tile=FrameLayout(activity).apply{background=ui.background(R.color.vnt_surface_2,radius=12)}

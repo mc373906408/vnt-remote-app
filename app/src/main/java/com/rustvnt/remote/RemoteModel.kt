@@ -80,8 +80,19 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     }
     fun command(op: String, fill: JSONObject.() -> Unit = {}) = send(JSONObject().put("op", op).put("epoch", epoch).apply(fill))
     private fun persist() { store.save(config) }
-    fun saveSettings(value: JSONObject) { config.put("settings", value); persist(); listener?.invoke("settings") }
+    private fun JSONObject.removeLegacyNetworkOptions() {
+        remove("transport")
+        remove("fec")
+    }
+    fun saveSettings(value: JSONObject) {
+        value.removeLegacyNetworkOptions()
+        config.put("settings", value)
+        persist()
+        listener?.invoke("settings")
+    }
     fun saveConnection(value: JSONObject) {
+        value.remove("transport")
+        value.optJSONObject("quality")?.removeLegacyNetworkOptions()
         val list = saved
         val id = value.optString("id").ifEmpty { UUID.randomUUID().toString().also { value.put("id", it) } }
         val index = (0 until list.length()).firstOrNull { list.getJSONObject(it).optString("id") == id }
@@ -124,7 +135,6 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
                 if (caps.length() == 0) { connecting = false; error = "设备没有可用的视频解码器"; listener?.invoke("error"); return@post }
                 val params = JSONObject().put("host", connection.optString("host", "vnt"))
                     .put("port", connection.optInt("port", 29875)).put("password", connection.optString("password"))
-                    .put("transport", connection.optString("transport", "quic"))
                     .put("serverConfigId", connection.opt("serverConfigId") ?: JSONObject.NULL)
                     .put("serverNodeId", connection.opt("serverNodeId") ?: JSONObject.NULL)
                     .put("serverNetworkCode", connection.opt("serverNetworkCode") ?: JSONObject.NULL)
@@ -132,7 +142,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
                     // MediaCodec probing currently verifies SDR 4:2:0 only.
                     .put("chromaSampling", "420").put("hdr", false).put("mouseMode", "absolute")
                     .put("colorDepth", quality.optInt("colorDepth",24)).put("showWallpaper", quality.optBoolean("showWallpaper",true)).put("dragFullWindows", quality.optBoolean("dragFullWindows",false))
-                    .put("fecEnabled", quality.optBoolean("fec", ConnectionDefaults.FEC)).put("resolutionMode", quality.optString("resolutionMode","scale"))
+                    .put("resolutionMode", quality.optString("resolutionMode","scale"))
                     .put("targetWidth", width).put("targetHeight", height).put("fps", fps)
                     .put("bitrateKbps", quality.optInt("bitrate", ConnectionDefaults.BITRATE_KBPS)).put("codecs", JSONArray().put("h264"))
                     .put("hardwareCodecs", JSONArray()).put("clipboardEnabled", quality.optBoolean("clipboard", true))

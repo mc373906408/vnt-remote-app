@@ -56,7 +56,7 @@ class ControllerInstrumentedTest {
             assertTrue("cancel must complete promptly",cancelled.await(3,TimeUnit.SECONDS))
         } finally {bridge.close()}
     }
-    @Test fun syntheticHostStreamsAcrossTransportsAndSurfaceRecreation() {
+    @Test fun syntheticHostStreamsAcrossSavedProfilesAndSurfaceRecreation() {
         val host=InstrumentationRegistry.getArguments().getString("fixtureHost")
         assumeTrue("Run the synthetic Rust fixture and pass -e fixtureHost 10.0.2.2",host!=null)
         val instrumentation=InstrumentationRegistry.getInstrumentation()
@@ -78,6 +78,7 @@ class ControllerInstrumentedTest {
                 scenario.onActivity { model.connect(JSONObject().put("name","Synthetic $transport").put("host",host).put("port",39875).put("password","android-test").put("transport",transport)) }
                 waitFor("$transport must deliver decoded frames") {model.info!=null&&model.renderStats.optInt("renderFps")>0}
                 var epoch=0L;var frames=0L;scenario.onActivity {
+                    assertEquals("quic", model.info!!.getString("transport"))
                     assertTrue(model.controlOnline);epoch=model.epoch;frames=model.renderStats.optLong("framesTotal")
                     val canvas=it.findViewById<android.view.ViewGroup>(R.id.remoteCanvas)
                     val surface=canvas.getChildAt(0)
