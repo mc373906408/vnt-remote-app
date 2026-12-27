@@ -26,6 +26,8 @@ class EditorInstrumentedTest {
                 activity.findViewById<EditText>(R.id.deviceName).setText("测试电脑")
                 activity.findViewById<EditText>(R.id.deviceHost).setText("192.0.2.12")
                 find(activity.window.decorView,"高级选项")!!.performClick()
+                assertNull(find(activity.window.decorView, "纯 TCP"))
+                assertNull(find(activity.window.decorView, "混合 TCP + UDP"))
                 find(activity.window.decorView,"30 fps")!!.performClick()
                 find(activity.window.decorView,"仅软件")!!.performClick()
             }
@@ -36,6 +38,13 @@ class EditorInstrumentedTest {
                 activity.findViewById<View>(R.id.deviceSave).performClick()
                 val model=ViewModelProvider(activity)[RemoteModel::class.java]
                 val index=(0 until model.saved.length()).first { model.saved.getJSONObject(it).optString("name")=="测试电脑" }
+                val legacy = model.saved.getJSONObject(index).put("transport", "hybrid")
+                legacy.getJSONObject("quality").put("transport", "hybrid").put("fec", true)
+                model.saveConnection(legacy)
+                val updated = model.saved.getJSONObject(index)
+                assertFalse(updated.has("transport"))
+                assertFalse(updated.getJSONObject("quality").has("transport"))
+                assertFalse(updated.getJSONObject("quality").has("fec"))
                 assertEquals(30,model.saved.getJSONObject(index).getJSONObject("quality").getInt("fps"))
                 assertEquals("software",model.saved.getJSONObject(index).getJSONObject("quality").getString("encoderMode"))
                 model.deleteConnection(index)

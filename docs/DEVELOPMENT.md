@@ -6,9 +6,9 @@
 
 Android 端使用 Kotlin/XML 界面、Java JNI/音频适配，以及 Rust 网络与会话核心。
 
-Rust 核心位于独立仓库 `vnt-dev/vnt-remote`。安卓 Beta 6 的 GitHub Actions 默认检出同名标签 `v0.2.0-beta.6` 到 `rust-core/`，再通过 `-Pvnt.rustDir` 交给 Gradle。该标签已包含 Surface 生命周期及平台编译范围修复，可直接构建。Gradle 调用 cargo-ndk，从 `crates/vnt-android`（Cargo 包 `vnt-android`）及其依赖编译 `libvnt_remote_android.so`，分别生成 `arm64-v8a` 和 `x86_64` 库并打入 APK。源码仓库和版本可通过下文的 Actions 参数覆盖。`build-info.txt` 记录两个仓库的提交 SHA 和所选核心版本。
+Rust 核心位于独立仓库 `vnt-dev/vnt-remote`。安卓 0.2.0 的 GitHub Actions 默认检出同名标签 `v0.2.0` 到 `rust-core/`，再通过 `-Pvnt.rustDir` 交给 Gradle。该标签已包含 Surface 生命周期及平台编译范围修复，可直接构建。Gradle 调用 cargo-ndk，从 `crates/vnt-android`（Cargo 包 `vnt-android`）及其依赖编译 `libvnt_remote_android.so`，分别生成 `arm64-v8a` 和 `x86_64` 库并打入 APK。源码仓库和版本可通过下文的 Actions 参数覆盖。`build-info.txt` 记录两个仓库的提交 SHA 和所选核心版本。
 
-0.2.0 使用共享 Rust 核心的协议版本 4、输入顺序和媒体恢复。JNI 请求显式发送 `encoderMode`（`auto` / `hardware` / `software`）、`chromaSampling=420`、`hdr=false` 和绝对坐标鼠标模式。旧配置没有 `encoderMode` 时取 `auto`；显式编码模式由核心校验被控端握手确认。Android 尚未验证 HDR/4:4:4 解码与呈现，所以不声明这些能力。适配边界与取舍见 [适配笔记](../.agents/notes/implemented/feature/2026-12-12-android-0.2.0.md)。
+0.2.0 使用共享 Rust 核心的协议版本 5、输入顺序和媒体恢复。直连与 VNT 都使用 QUIC，网络纠错由核心自动协商。JNI 根据 `serverNodeId` 识别 VNT 节点。旧设备的 `transport` 与画质设置中的 `fec` 自动忽略，再次保存时移除。JNI 请求显式发送 `encoderMode`（`auto` / `hardware` / `software`）、`chromaSampling=420`、`hdr=false` 和绝对坐标鼠标模式。旧配置没有 `encoderMode` 时取 `auto`；显式编码模式由核心校验被控端握手确认。Android 尚未验证 HDR/4:4:4 解码与呈现，所以不声明这些能力。适配边界与取舍见 [适配笔记](../.agents/notes/implemented/feature/2026-12-12-android-0.2.0.md)。
 
 ## 构建
 
@@ -32,7 +32,7 @@ vnt.rustDir=/absolute/path/to/vnt-remote
 也可通过 `-Pvnt.rustDir=/path/to/vnt-remote` 和 `ANDROID_HOME` 构建。未配置 Rust 路径时，默认寻找同级 `../vnt-remote`。Cargo 从 `CARGO_HOME/bin` 或默认的 `~/.cargo/bin` 查找，Windows 使用 `cargo.exe` 与系统 PATH 分隔符；Windows 执行 `gradlew.bat`。
 
 ```sh
-git -C ../vnt-remote describe --tags --exact-match HEAD  # 本版应为 v0.2.0-beta.6
+git -C ../vnt-remote describe --tags --exact-match HEAD  # 本版应为 v0.2.0
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintDebug
 python3 scripts/check-native.py app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -64,7 +64,7 @@ Gradle 自动运行 cargo-ndk，生成两种 ABI。Debug 的 Rust 代码也使�
 | Secret | `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
 | Secret（可选） | `VNT_RUST_TOKEN` | Rust 仓库私有时必填：具有该仓库 Contents 只读权限的 fine-grained PAT；组织需批准时先完成批准 |
 | Variable（可选） | `VNT_RUST_REPOSITORY` | Rust 源码仓库，默认 `vnt-dev/vnt-remote` |
-| Variable（可选） | `VNT_RUST_REF` | Rust 分支、标签或提交 SHA，默认 `v0.2.0-beta.6`。覆盖时需重新验证与安卓 0.2.0 的兼容性，正式发布可固定完整提交 SHA |
+| Variable（可选） | `VNT_RUST_REF` | Rust 分支、标签或提交 SHA，默认 `v0.2.0`。覆盖时需重新验证与安卓 0.2.0 的兼容性，正式发布可固定完整提交 SHA |
 
 Debug 不需要四个签名 Secret。Release 缺少任意一个签名参数会立即失败。私有 Rust 仓库不能只依赖本仓库自动生成的 `GITHUB_TOKEN`；公开 Rust 仓库无需配置 Token。手动运行的 `rust_ref` 可以覆盖 `VNT_RUST_REF`。
 
@@ -106,11 +106,11 @@ adb shell am instrument -w -e fixtureHost 10.0.2.2 \
   com.rustvnt.remote.test/androidx.test.runner.AndroidJUnitRunner
 # 完整交互回归，并加入十次重连与 native 内存/线程回落检查：
 adb shell am instrument -w -e fixtureHost 10.0.2.2 -e reconnects 10 \
-  -e class com.rustvnt.remote.ControllerInstrumentedTest#syntheticHostStreamsAcrossTransportsAndSurfaceRecreation \
+  -e class com.rustvnt.remote.ControllerInstrumentedTest#syntheticHostStreamsAcrossSavedProfilesAndSurfaceRecreation \
   com.rustvnt.remote.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-仪器测试覆盖 Keystore、JNI 参数校验/旧句柄、连接取消、Activity 重建。`Desktop020InstrumentedTest` 对三种传输请求 H.264 软件编码、640×360/15fps、SDR 4:2:0，验证实际解码输出、运行时编码器统计，以及后台/前台和 Surface 重建后的同一会话恢复。较低负载用于功能兼容验证，不能替代性能验收。
+仪器测试覆盖 Keystore、JNI 参数校验/旧句柄、连接取消、Activity 重建。`Desktop020InstrumentedTest` 使用新设备和三类旧设备配置（TCP、混合、QUIC），断言直连实际使用 QUIC。测试请求 H.264 软件编码、640×360/15fps、SDR 4:2:0，验证实际解码输出、运行时编码器统计，以及后台/前台和 Surface 重建后的同一会话恢复。较低负载用于功能兼容验证，不能替代性能验收。
 
 可添加 `-e hardwareDecode false` 单独验证 Android 系统 H.264 软件解码。模拟器需要能及时呈现 Surface 的图形后端；本次 Android 36 / 16 KB 页大小环境使用 `-gpu host`。SwiftShader 下曾出现约 3.8 秒系统绘制阻塞和重复队列恢复，这种环境不能用于性能结论。
 

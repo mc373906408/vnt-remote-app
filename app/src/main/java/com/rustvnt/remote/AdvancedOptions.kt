@@ -10,10 +10,10 @@ import org.json.JSONObject
 
 /** Shared connection options for the quick connection and saved device editor. */
 class AdvancedOptions(private val ui: DesktopWidgets) {
-    fun build(parent: LinearLayout, draft: JSONObject, vnt: Boolean, changed: () -> Unit) {
+    fun build(parent: LinearLayout, draft: JSONObject, changed: () -> Unit = {}) {
         fun select(title: String, key: String, labels: List<String>, values: List<Any>, default: Any) {
             val selected=values.indexOf(draft.opt(key) ?: default).coerceAtLeast(0)
-            if(key in setOf("transport","codec","encoderMode","fps","bitrate")) {
+            if(key in setOf("codec","encoderMode","fps","bitrate")) {
                 parent.addView(ui.label(title,12f,R.color.vnt_text_2));ui.space(parent,7)
                 lateinit var rail: LinearLayout
                 rail=ui.segments(parent,labels,selected) { position ->
@@ -45,9 +45,6 @@ class AdvancedOptions(private val ui: DesktopWidgets) {
             control.setOnCheckedChangeListener { _,checked -> draft.put(key,checked);changed() }
             row.addView(control);parent.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=ui.dp(16)})
         }
-        if(vnt) {parent.addView(ui.label("通信协议  ·  VNT 通道",13f,R.color.vnt_text_2));ui.space(parent,14)}
-        else select("通信协议","transport",listOf("混合 TCP + UDP","纯 TCP","QUIC"),listOf("hybrid","tcp","quic"),"quic")
-        toggle("自适应 FEC","丢包时稳定画面（纯 TCP 不使用）","fec",ConnectionDefaults.FEC)
         select("视频编码","codec",listOf("自动协商","H.264","H.265","AV1"),listOf("auto","h264","hevc","av1"),"auto")
         select("被控端编码","encoderMode",listOf("跟随被控端","仅硬件","仅软件"),listOf("auto","hardware","software"),ConnectionDefaults.ENCODER_MODE)
         parent.addView(ui.label("Windows 软件编码请选择 H.264 或自动协商；与本机硬件解码独立。",12f,R.color.vnt_text_3));ui.space(parent,14)

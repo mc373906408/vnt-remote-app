@@ -8,7 +8,6 @@ class WorkspaceState : ViewModel() {
     var page = 0
     var address = ""
     var password = ""
-    var transport = "quic"
     var selectedDevice: JSONObject? = null
     var advanced = false
     var connectionError = ""
