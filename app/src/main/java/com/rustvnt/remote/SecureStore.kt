@@ -1,10 +1,10 @@
 package com.rustvnt.remote
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import androidx.core.content.edit
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -32,12 +32,13 @@ class SecureStore(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         return JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
     }
+    @SuppressLint("UseKtx") // KTX edit(commit=true) discards the commit result needed by the save acknowledgement.
     fun save(value: JSONObject) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val bytes = cipher.iv + cipher.doFinal(value.toString().toByteArray(Charsets.UTF_8))
-        preferences.edit {
-            putString("config", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        check(preferences.edit().putString("config", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit()) {
+            "无法保存加密配置"
         }
     }
 }

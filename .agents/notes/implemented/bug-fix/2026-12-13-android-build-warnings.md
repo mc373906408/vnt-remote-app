@@ -14,6 +14,8 @@ AGP 9.5.3、Kotlin Gradle 插件 2.5.0、Core KTX 1.20.0、AppCompat 1.8.0、Mat
 
 主页的左右分区与工具栏/表单、远控画面与全屏侧栏使用相对位置约束，避免嵌套权重的重复测量。系统栏采用 WindowCompat.enableEdgeToEdge，并由根窗口的 WindowInsets 分发统一设置工作区与抽屉边距；非全屏避开系统栏、刘海与输入法，全屏仅避开刘海与输入法。画面显示和输入继续共用 RemoteCanvas 视口，不在多个层级重复扣除安全区域。
 
+0.4.0 的 [SharedMobileActivity](../../../../app/src/main/java/com/rustvnt/remote/SharedMobileActivity.kt) 直接承载原生视频、WebView 和远程键盘。根布局用 `WindowInsetsCompat` 读取可见系统栏、显示开孔和输入法在四边占用的最大值，统一设置内边距并消费本次分发。网页上报的视频矩形相对 WebView 左上角，触摸分发也使用该原点。只移动原生键盘会使网页右侧按钮仍与导航栏重叠，只移动网页则会使视频与触摸错位。全屏隐藏系统栏后保留开孔和输入法避让。[AndroidX ViewCompat](https://developer.android.com/reference/androidx/core/view/ViewCompat)
+
 Manifest 不声明固定方向。小屏单窗口继续按页面请求主页竖屏、远控横屏；最小宽度至少 600dp 的设备及多窗口使用系统方向。Android 16 的大屏方向策略不再与应用 Manifest 冲突。
 
 应用配置依赖 Android Keystore，不具备跨设备密钥迁移流程。旧版 fullBackupContent 与 Android 12 起的 cloud-backup / device-transfer 均显式排除应用存储域，并保留 allowBackup=false。SecureStore 保留同步 commit 及其布尔结果检查，写入失败仍向调用方报告错误。该方法单独标注不适用的 UseKtx 建议并注明原因；没有关闭项目级检查或建立 lint baseline。
@@ -33,6 +35,8 @@ lint 将警告视为错误，CI 每次打包运行 lintDebug。JDK 25 的签名�
 检索安卓活跃笔记，只有[安卓 0.2.0 适配](../feature/2026-12-12-android-0.2.0.md)部分重叠；它持有协议、编码选择与 Surface 代次，本篇持有警告修复及窗口/存储边界。共享 Rust 媒体笔记继续持有桌面音频生命周期，不更改桌面后端路线。
 
 ## Testing
+
+Android 16 三键导航横屏下，原键盘关闭按钮中心 (1224, 294) 落在从 x=1196 开始的系统导航栏。点击后前台变为系统启动器。[共享界面回归](../../../../app/src/androidTest/java/com/rustvnt/remote/SharedMobileInstrumentedTest.kt) 在退出全屏后打开原生键盘，核对键盘和 WebView 的实际窗口矩形。修正后 x86_64 Release 测试副本上关闭按钮中心为 (1140, 321)。连续两次连接都能关闭键盘并继续出帧。竖屏显示系统输入法后连接按钮下沿为 y=509，输入法从 y=680 开始，收起后布局恢复。Linux 100 的 `full287` 通过 54 项仪器回归，单测 23 项通过，两类构建 Lint 均为零问题。Release 测试副本使用临时证书，arm64 实机和正式签名待验收。
 
 最终 Debug 和 Release 的 lint 均为 No issues found（0 errors、0 warnings）。Gradle 弃用调用栈确认问题来自 Kotlin Gradle 插件 2.2.10；切换为 2.5.0 后，Gradle 9.9.4 开启 `--warning-mode fail` 可完成双 ABI Debug、Release、23 项 Kotlin 单测与仪器测试 APK 构建，没有 Gradle 弃用警告。双 ABI Debug 和 Release APK 均通过版本、JNI、MediaCodec 链接和 16 KB 对齐检查；47 项模拟器仪器测试中 43 项通过、4 项因未提供网络夹具而按 assumption 跳过。使用静音桌面夹具的键盘与 0.2.0 视频播放测试通过；控制器缩放回归在媒体解码器事件断言处仍有失败，未作为通过项目统计。Rust 安卓核心 8 项、音频 11 项通过，2 项实际音频设备测试按原有 ignore 跳过；VNT FastReg 线格式回归 1 项通过。两个原生补丁在干净标签上应用后与当前源文件一致，重复执行不改写源码。
 

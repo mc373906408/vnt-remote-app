@@ -47,7 +47,7 @@ class AdvancedOptions(private val ui: DesktopWidgets) {
         }
         select("视频编码","codec",listOf("自动协商","H.264","H.265","AV1"),listOf("auto","h264","hevc","av1"),"auto")
         select("被控端编码","encoderMode",listOf("跟随被控端","仅硬件","仅软件"),listOf("auto","hardware","software"),ConnectionDefaults.ENCODER_MODE)
-        parent.addView(ui.label("Windows 软件编码请选择 H.264 或自动协商；与本机硬件解码独立。",12f,R.color.vnt_text_3));ui.space(parent,14)
+        parent.addView(ui.label("仅 Windows 和 Linux 被控端支持软件编码。本机始终使用硬件解码。",12f,R.color.vnt_text_3));ui.space(parent,14)
         select("目标帧率","fps",listOf("30 fps","60 fps","90 fps","144 fps"),listOf(30,60,90,144),ConnectionDefaults.FPS)
         select("目标码率","bitrate",listOf("8 Mbps","16 Mbps","30 Mbps","50 Mbps"),listOf(8000,16000,30000,50000),ConnectionDefaults.BITRATE_KBPS)
         select("颜色深度","colorDepth",listOf("15 位","16 位","24 位","32 位"),listOf(15,16,24,32),24)
@@ -55,7 +55,6 @@ class AdvancedOptions(private val ui: DesktopWidgets) {
         select("目标分辨率","width",listOf("1920 × 1080","1280 × 720","2560 × 1440","3840 × 2160"),listOf(1920,1280,2560,3840),1920)
         toggle("桌面背景","关闭时隐藏被控桌面背景","showWallpaper",true)
         toggle("拖动时显示窗口内容","关闭时仅显示窗口边框","dragFullWindows",false)
-        toggle("硬件解码","优先硬件解码，失败时回退系统 H.264 解码器","hardwareDecode",true)
         toggle("音频播放","同步远端设备的声音","audio",true)
         toggle("剪贴板同步","与远程设备互相同步文本","clipboard",true)
     }

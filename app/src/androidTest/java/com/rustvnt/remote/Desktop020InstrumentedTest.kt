@@ -17,7 +17,6 @@ class Desktop020InstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val arguments = InstrumentationRegistry.getArguments()
         val host = arguments.getString("fixtureHost")
-        val hardwareDecode = arguments.getString("hardwareDecode", "true").toBoolean()
         assumeTrue("Requires the desktop 0.2.0 synthetic fixture", host != null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var model: RemoteModel
@@ -41,12 +40,12 @@ class Desktop020InstrumentedTest {
                         // True device performance is measured separately.
                         val quality = JSONObject().put("encoderMode", "software").put("codec", "h264")
                             .put("width", 640).put("height", 360).put("fps", 15).put("bitrate", 1000)
-                            .put("audio", false).put("hardwareDecode", hardwareDecode)
+                            .put("audio", false)
                         val device = JSONObject().put("name", "Desktop 0.2.0")
                             .put("host", host).put("port", 39875).put("password", "android-test")
                         if (transport != null) {
                             device.put("transport", transport)
-                            quality.put("transport", transport).put("fec", false)
+                            quality.put("transport", transport).put("fec", false).put("hardwareDecode", false)
                         }
                         model.connect(device.put("quality", quality))
                     }
@@ -56,7 +55,13 @@ class Desktop020InstrumentedTest {
                     }
                     var epoch = 0L
                     var frames = 0L
-                    scenario.onActivity {
+                    val decoders = CodecProbe.decoders(640, 360, 15)
+                    scenario.onActivity { activity ->
+                        assertTrue(activity.window.decorView.isHardwareAccelerated)
+                        assertTrue("Hardware decoder: ${model.decoder}", (0 until decoders.length()).any {
+                            val decoder = decoders.getJSONObject(it)
+                            decoder.getBoolean("hardware") && decoder.getString("name") == model.decoder
+                        })
                         assertTrue(model.controlOnline)
                         assertEquals("quic", model.info!!.getString("transport"))
                         assertEquals("h264", model.info!!.getString("codec"))

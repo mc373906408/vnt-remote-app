@@ -21,6 +21,7 @@ public final class NativeBridge implements AutoCloseable {
         main.post(() -> { Listener l = listener; if (handle != 0 && l != null) l.onEvent(event, payload); });
     }
     public synchronized void command(String json) { if (handle != 0) nativeCommand(handle, json); }
+    public synchronized String snapshot() { return handle == 0 ? "{}" : nativeSnapshot(handle); }
     public synchronized void surface(Object owner, Surface surface) {
         if (surface == null && owner != surfaceOwner) return;
         surfaceOwner = surface == null ? null : owner;
@@ -40,6 +41,7 @@ public final class NativeBridge implements AutoCloseable {
     }
     private static native long nativeCreate(Object callback, String filesDirectory, int sdk);
     private static native void nativeCommand(long handle, String json);
+    private static native String nativeSnapshot(long handle);
     private static native void nativeSurface(long handle, Surface surface);
     private static native void nativeInput(long handle, long epoch, int stream, int generation, long revision, ByteBuffer buffer, int count);
     private static native int nativeReadAudio(long handle, ByteBuffer buffer);

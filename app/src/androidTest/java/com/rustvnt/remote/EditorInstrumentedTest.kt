@@ -7,12 +7,46 @@ import android.widget.TextView
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class EditorInstrumentedTest {
+    @Test fun deviceMappingsValidateBeforeSaveAndInheritOnReset() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val model = ViewModelProvider(activity)[RemoteModel::class.java]
+                val draft = JSONObject().put("host", "192.0.2.17").put("port", 29875)
+                val mapping = JSONObject().put("preset", "pcToMac").put("rules", JSONArray().put(
+                    JSONObject().put("from", "Scan285+Scan46").put("to", "F8")))
+                val previous = model.keymap(global = true).toString()
+                model.saveKeymap(mapping, global = false, draft = draft)
+                assertEquals("pcToMac", model.keymap(draft = draft).getString("preset"))
+                val invalid = JSONObject(mapping.toString())
+                invalid.getJSONArray("rules").getJSONObject(0).put("to", "Ctrl+Ctrl")
+                assertThrows(IllegalStateException::class.java) {
+                    model.saveKeymap(invalid, global = false, draft = draft)
+                }
+                model.saveConnection(draft)
+                try {
+                    assertEquals("F8", model.keymap(draft = draft).getJSONArray("rules").getJSONObject(0).getString("to"))
+                    val edit = JSONObject(draft.toString())
+                    model.saveKeymap(null, global = false, draft = edit)
+                    assertEquals(previous, model.keymap(draft = edit).toString())
+                    assertEquals("pcToMac", model.keymap(draft = draft).getString("preset"))
+                    model.saveConnection(edit)
+                    assertEquals(previous, model.keymap(draft = draft).toString())
+                } finally {
+                    val index = (0 until model.saved.length()).first { model.saved.getJSONObject(it).optString("id") == draft.getString("id") }
+                    model.deleteConnection(index)
+                }
+            }
+        }
+    }
+
     private fun find(view:View, text:String):View? {
         if(view is TextView && view.text.toString()==text && view.isClickable)return view
         if(view is ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i),text)?.let{return it}
