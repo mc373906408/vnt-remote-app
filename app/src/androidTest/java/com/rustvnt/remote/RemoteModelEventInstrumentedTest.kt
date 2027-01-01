@@ -41,6 +41,26 @@ class RemoteModelEventInstrumentedTest {
         assertTrue(model.canInput)
     }
 
+    @Test fun virtualDisplayFollowsTopologyWhileViewingPhysicalScreen() = withModel { model ->
+        connecting(model, 1)
+        connected(model, 1)
+        assertNull(model.virtualDisplay)
+        val display = JSONObject().put("mode", "extend").put("width", 2560).put("height", 1440)
+            .put("hz", 120).put("hiDpi", true)
+        val outputs = JSONArray().put(screen(1, 1).put("virtualDisplay", JSONObject.NULL))
+            .put(screen(2, 1).put("virtualDisplay", display))
+        model.onEvent("client://media", JSONObject().put("epoch", 1).put("type", "screensState")
+            .put("revision", 2).put("activeStreamId", 1).put("screens", outputs).toString())
+        assertEquals(1, model.activeStream)
+        val current = requireNotNull(model.virtualDisplay)
+        assertEquals(2560, current.getInt("width"))
+        assertEquals(1440, current.getInt("height"))
+        assertEquals(120, current.getInt("hz"))
+        assertTrue(current.getBoolean("hiDpi"))
+        screens(model, 1, 3, 1, 1)
+        assertNull(model.virtualDisplay)
+    }
+
     @Test fun connectedDoesNotOverwriteControlOutageReceivedDuringHandshake() = withModel { model ->
         connecting(model, 1)
         model.onEvent("client://media", """{"epoch":1,"type":"transportState","kind":0,"available":false}""")

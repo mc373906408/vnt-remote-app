@@ -51,7 +51,10 @@ class ControllerInstrumentedTest {
     @Test fun unreachableConnectionCanBeCancelledWithoutWaitingForHandshakeTimeout() {
         val cancelled=CountDownLatch(1);val bridge=NativeBridge(context.filesDir.absolutePath,Build.VERSION.SDK_INT){event,_->if(event=="client://closed")cancelled.countDown()}
         try {
-            val json="""{"op":"connect","request":{"params":{"host":"192.0.2.1","port":29875,"password":"","transport":"tcp","colorDepth":24,"showWallpaper":true,"dragFullWindows":false,"fecEnabled":false,"resolutionMode":"scale","targetWidth":1280,"targetHeight":720,"codecs":["h264"],"hardwareCodecs":[],"fps":30,"bitrateKbps":5000,"clipboardEnabled":true,"audioEnabled":false,"audioDeviceId":null},"decoders":[{"codec":"h264","name":"c2.android.avc.decoder","hardware":false,"maxWidth":1920,"maxHeight":1080,"maxFps":60}]}}"""
+            val json=JSONObject().put("op", "connectDevice")
+                .put("connection", JSONObject().put("host", "192.0.2.1").put("port", 29875))
+                .put("settings", JSONObject().put("width", 1280).put("audio", false))
+                .put("decoders", CodecProbe.decoders(1280, 720, 30)).toString()
             bridge.command(json);bridge.command("{\"op\":\"disconnect\"}")
             assertTrue("cancel must complete promptly",cancelled.await(3,TimeUnit.SECONDS))
         } finally {bridge.close()}
@@ -62,7 +65,14 @@ class ControllerInstrumentedTest {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var model:RemoteModel
-            scenario.onActivity { model=ViewModelProvider(it)[RemoteModel::class.java] }
+            var forwardNative:((String,String)->Unit)?=null
+            var latestDecoder=JSONObject()
+            scenario.onActivity {
+                model=ViewModelProvider(it)[RemoteModel::class.java]
+                val previous=model.nativeListener
+                forwardNative={event,payload->if(event=="client://decoder")latestDecoder=JSONObject(payload);previous?.invoke(event,payload)}
+                model.nativeListener=forwardNative
+            }
             fun waitFor(message:String, timeoutMs:Long=20000, predicate:()->Boolean) {
                 val end=System.currentTimeMillis()+timeoutMs
                 while(System.currentTimeMillis()<end) {
@@ -74,7 +84,7 @@ class ControllerInstrumentedTest {
                 fail("$message: $detail")
             }
             for(transport in listOf("tcp","hybrid","quic")) {
-                scenario.onActivity { assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,it.requestedOrientation) }
+                scenario.onActivity { model.nativeListener=forwardNative;assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,it.requestedOrientation) }
                 scenario.onActivity { model.connect(JSONObject().put("name","Synthetic $transport").put("host",host).put("port",39875).put("password","android-test").put("transport",transport)) }
                 waitFor("$transport must deliver decoded frames") {model.info!=null&&model.renderStats.optInt("renderFps")>0}
                 var epoch=0L;var frames=0L;scenario.onActivity {
@@ -87,11 +97,57 @@ class ControllerInstrumentedTest {
                     assertTrue("fitted surface must remain inside its parent",surface.top>=0&&surface.bottom<=canvas.height)
                 }
                 var pasteEvents=0;var pasteError="";var decoderStarts=0
+                val initializedGenerations=mutableSetOf<Int>()
+                val unexpectedRebuilds=mutableListOf<String>()
+                var decoderStreamId=0;var checkingZoom=true
+                var lastDecoderGeneration=0
+                val decoderTrace=java.util.ArrayDeque<String>()
+                fun traceDecoder(phase:String,detail:JSONObject=JSONObject()) {
+                    val row=JSONObject().put("phase",phase).put("atMs",System.currentTimeMillis())
+                        .put("uptimeMs",android.os.SystemClock.uptimeMillis()).put("transport",transport)
+                        .put("epoch",model.epoch).put("streamId",model.activeStream)
+                        .put("generation",model.screen?.optInt("generation") ?: 0).put("decoderStarts",decoderStarts).put("detail",detail)
+                    val line=row.toString();decoderTrace.addLast(line)
+                    while(decoderTrace.size>32)decoderTrace.removeFirst()
+                    android.util.Log.i("VntAcceptance","DecoderTrace $line")
+                }
                 scenario.onActivity {
+                    assertEquals(epoch,latestDecoder.getLong("epoch"))
+                    decoderStreamId=latestDecoder.getInt("streamId")
+                    assertEquals(model.activeStream,decoderStreamId)
+                    lastDecoderGeneration=latestDecoder.getInt("generation")
+                    assertTrue(lastDecoderGeneration>0)
+                    initializedGenerations.add(lastDecoderGeneration)
+                    model.nativeListener={event,payload->
+                        if(event=="client://decoder" || event=="client://media") {
+                            val value=JSONObject(payload)
+                            if(event=="client://decoder") {
+                                decoderStarts++
+                                val generation=value.optInt("generation")
+                                if(checkingZoom && (value.optLong("epoch")!=epoch || value.optInt("streamId")!=decoderStreamId || generation<lastDecoderGeneration || generation<=0 || !initializedGenerations.add(generation))) {
+                                    if(unexpectedRebuilds.size<32)unexpectedRebuilds.add(value.toString())
+                                }
+                                lastDecoderGeneration=maxOf(lastDecoderGeneration,generation)
+                            }
+                            if(event=="client://decoder" || value.optString("type") in listOf("streamInfo","screensState","transportState","desktopState")) {
+                                val detail=JSONObject()
+                                for(key in listOf("type","epoch","streamId","generation","decoderRevision","revision","activeStreamId","width","height","fps","codec","name","kind","available","ready")) {
+                                    if(value.has(key))detail.put(key,value.get(key))
+                                }
+                                value.optJSONArray("screens")?.let { screens->
+                                    for(index in 0 until screens.length()) {
+                                        val screen=screens.getJSONObject(index)
+                                        detail.put("screen${screen.optInt("streamId")}Generation",screen.optInt("generation"))
+                                    }
+                                }
+                                traceDecoder(event,detail)
+                            }
+                        }
+                        forwardNative?.invoke(event,payload)
+                    }
                     val previous=model.listener
                     model.listener={event->
                         if(event=="client://paste"){pasteEvents++;pasteError=model.error}
-                        if(event=="client://decoder")decoderStarts++
                         previous?.invoke(event)
                     }
                     model.clipboard("安卓协议粘贴🙂",true)
@@ -106,6 +162,7 @@ class ControllerInstrumentedTest {
                 repeat(2) {
                     for (factor in listOf(1.5f, 1.25f, 0.8f)) {
                         scenario.onActivity { activity ->
+                            traceDecoder("zoom-begin",JSONObject().put("factor",factor))
                             val canvas = activity.findViewById<RemoteCanvas>(R.id.remoteCanvas)
                             model.viewState.zoomBy(factor)
                             model.viewState.panBy(60f, -40f)
@@ -116,8 +173,9 @@ class ControllerInstrumentedTest {
                             model.renderStats.optLong("framesTotal") > zoomFrames
                         }
                         scenario.onActivity {
+                            traceDecoder("zoom-frame")
                             assertEquals(epoch, model.epoch)
-                            assertEquals("local zoom must not restart MediaCodec", 0, decoderStarts)
+                            assertTrue("local zoom must not restart MediaCodec within a media generation; unexpected=$unexpectedRebuilds trace=$decoderTrace",unexpectedRebuilds.isEmpty())
                         }
                     }
                     scenario.onActivity { activity ->
@@ -136,7 +194,7 @@ class ControllerInstrumentedTest {
                     zoomFrames=model.renderStats.optLong("framesTotal")
                 }
                 waitFor("zoom and pan must keep decoding without rebuilding the media stream") {model.renderStats.optLong("framesTotal")>zoomFrames}
-                scenario.onActivity {assertEquals("local zoom must not restart MediaCodec",0,decoderStarts)}
+                scenario.onActivity {traceDecoder("original-zoom-frame");assertTrue("local zoom must not restart MediaCodec within a media generation; unexpected=$unexpectedRebuilds trace=$decoderTrace",unexpectedRebuilds.isEmpty());checkingZoom=false;traceDecoder("zoom-end")}
                 scenario.onActivity { activity ->
                     assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,activity.requestedOrientation)
                     assertEquals(android.content.res.Configuration.ORIENTATION_LANDSCAPE,activity.resources.configuration.orientation)
@@ -220,14 +278,15 @@ class ControllerInstrumentedTest {
                 waitFor("reconnection $it must decode fresh frames") {model.info!=null&&model.renderStats.optLong("epoch")==model.epoch&&model.renderStats.optLong("framesTotal")>0}
                 scenario.onActivity {model.disconnect()}
                 Thread.sleep(350)
+                android.util.Log.i("VntAcceptance","reconnect=$it nativeBytes=${android.os.Debug.getNativeHeapAllocatedSize()} threads=${java.io.File("/proc/self/task").list()?.size ?: 0}")
             }
             if(repeats>0) {
                 Thread.sleep(2200)
                 val finalBytes=android.os.Debug.getNativeHeapAllocatedSize()
                 val finalThreads=java.io.File("/proc/self/task").list()?.size ?: 0
                 android.util.Log.i("VntAcceptance","reconnects=$repeats nativeBefore=$baseline nativeAfter=$finalBytes threadsBefore=$initialThreads threadsAfter=$finalThreads")
-                assertTrue("native memory must return within 64 MiB of the warmed baseline", finalBytes <= baseline+64L*1024*1024)
-                assertTrue("session workers must be released", finalThreads <= initialThreads+8)
+                assertTrue("native memory must return within 64 MiB of the warmed baseline: before=$baseline after=$finalBytes delta=${finalBytes-baseline}", finalBytes <= baseline+64L*1024*1024)
+                assertTrue("session workers must be released: before=$initialThreads after=$finalThreads", finalThreads <= initialThreads+8)
             }
         }
     }

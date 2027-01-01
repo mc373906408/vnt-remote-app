@@ -35,6 +35,25 @@ abstract class BuildRustTask @Inject constructor(private val executor: ExecOpera
         }.assertNormalExitValue()
     }
 }
+abstract class BuildMobileUiTask @Inject constructor(private val executor: ExecOperations) : DefaultTask() {
+    @get:Input abstract val rustRoot: Property<String>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val assetsDirectory: DirectoryProperty
+    @get:LocalState abstract val cargoDirectory: DirectoryProperty
+    @TaskAction fun buildUi() {
+        val cargoHome = System.getenv("CARGO_HOME")?.let(::File)
+            ?: File(System.getProperty("user.home"), ".cargo")
+        executor.exec {
+            workingDir(rustRoot.get())
+            val python = if (File.separatorChar.code == 92) "python" else "python3"
+            commandLine(python, File(rustRoot.get(),"scripts/build-mobile-ui.py").absolutePath,
+                "--output", File(assetsDirectory.get().asFile,"mobile-ui").absolutePath,
+                "--target-dir", cargoDirectory.get().asFile.absolutePath)
+            environment("PATH", "${File(cargoHome,"bin").absolutePath}${File.pathSeparator}${System.getenv("PATH")}")
+        }.assertNormalExitValue()
+    }
+}
 val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 val rustDirectory = providers.gradleProperty("vnt.rustDir").orElse(local.getProperty("vnt.rustDir")
     ?: rootProject.file("../vnt-remote").absolutePath)
@@ -59,8 +78,8 @@ android {
         applicationId = "com.rustvnt.remote"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.4.0"
         if (!splitApks) ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -98,6 +117,17 @@ android {
 }
 androidComponents {
     onVariants { variant ->
+        val mobileUi = tasks.register<BuildMobileUiTask>("buildMobileUi${variant.name.replaceFirstChar { it.uppercaseChar() }}") {
+            rustRoot.set(rustDirectory)
+            assetsDirectory.set(layout.buildDirectory.dir("generated/mobileUi/${variant.name}/assets"))
+            cargoDirectory.set(layout.buildDirectory.dir("rust-ui"))
+            sources.from(provider { fileTree(rustDirectory.get()) {
+                include("Cargo.toml","Cargo.lock","crates/vnt-mobile/src/**","crates/vnt-mobile/Cargo.toml",
+                    "crates/vnt-keymap/**","crates/vnt-mobile-ui/**","scripts/build-mobile-ui.py")
+                exclude("**/target/**")
+            } })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(mobileUi,BuildMobileUiTask::assetsDirectory)
         val task = tasks.register<BuildRustTask>("buildRust${variant.name.replaceFirstChar { it.uppercaseChar() }}") {
             rustRoot.set(rustDirectory)
             sdkRoot.set(androidSdk)
@@ -106,7 +136,7 @@ androidComponents {
             jniDirectory.set(layout.buildDirectory.dir("generated/rust/${variant.name}/jniLibs"))
             cargoDirectory.set(layout.buildDirectory.dir("rust/${variant.name}"))
             sources.from(provider { fileTree(rustDirectory.get()) {
-                include("Cargo.toml", "Cargo.lock", "crates/vnt-client/**", "crates/vnt-link/**", "crates/vnt-android/**",
+                include("Cargo.toml", "Cargo.lock", "crates/vnt-keymap/**", "crates/vnt-mobile/**", "crates/vnt-client/**", "crates/vnt-link/**", "crates/vnt-android/**",
                     "crates/vnt-proto/**", "crates/vnt-net/**", "crates/vnt-audio/**", "vendor/vnt-core/**", "vendor/opus/**")
                 exclude("**/target/**", "**/.git/**")
             } })

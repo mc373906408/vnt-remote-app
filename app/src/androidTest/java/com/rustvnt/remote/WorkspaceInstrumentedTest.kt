@@ -19,6 +19,31 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceInstrumentedTest {
+    @Test fun connectionStatusUpdatesKeepTheEditedFormAndAdvancedControls() {
+        ActivityScenario.launch(MainActivity::class.java).use {scenario->
+            scenario.onActivity {activity->
+                val model=ViewModelProvider(activity)[RemoteModel::class.java]
+                val address=activity.findViewById<EditText>(R.id.quickAddress)
+                address.setText("pc.local:29875");address.setSelection(3)
+                val root=activity.findViewById<View>(R.id.homeContent)
+                val body=root.findViewWithTag<android.widget.LinearLayout>("quick-advanced-body")
+                val toggle=root.findViewWithTag<View>("quick-advanced-toggle")
+                assertEquals("Collapsed advanced settings must not allocate their controls",0,body.childCount)
+                model.listener?.invoke("closed")
+                assertSame("Session status must preserve the edited form",address,activity.findViewById(R.id.quickAddress))
+                assertEquals(3,address.selectionStart)
+                toggle.performClick()
+                assertTrue("First expansion must build usable settings",body.childCount>0)
+                val first=body.getChildAt(0)
+                toggle.performClick();toggle.performClick()
+                assertSame("Repeated expansion must reuse its controls",first,body.getChildAt(0))
+                model.listener?.invoke("client://closed")
+                assertSame(address,activity.findViewById(R.id.quickAddress))
+                assertSame(body,root.findViewWithTag("quick-advanced-body"))
+                assertEquals(3,address.selectionStart)
+            }
+        }
+    }
     @Test fun workspaceAvoidsSystemBarsAndLargeScreensKeepSystemOrientation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             repeat(40) {

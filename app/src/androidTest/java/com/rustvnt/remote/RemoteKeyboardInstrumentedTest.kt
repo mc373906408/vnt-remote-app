@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.doOnLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
@@ -16,6 +17,8 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.Before
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class RemoteKeyboardInstrumentedTest {
@@ -72,109 +75,115 @@ class RemoteKeyboardInstrumentedTest {
         } }
     }
     @Test fun multitouchHoldsAltAcrossRepeatedTabAndReleasesOnCancellation() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario -> scenario.onActivity { activity ->
-            val keyboard = RemoteKeyboardView(activity)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var keyboard: RemoteKeyboardView
             var allowed = true
             var route = "one"
             var resets = 0
             val events = mutableListOf<Pair<Keymap.Scan, Boolean>>()
-            keyboard.bind({ allowed }, { route }, { resets++ }) { scan, down -> events += scan to down }
-            keyboard.sync("windows")
-            val host = FrameLayout(activity)
-            host.addView(keyboard, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
-            activity.setContentView(host)
-            host.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY))
-            host.layout(0, 0, 1080, 2400)
-            val views = descendants(keyboard)
-            fun key(scan: Int) = views.first { it.tag == "key:$scan:false" }
-            fun point(scan: Int): Pair<Float, Float> {
-                val view = key(scan)
-                val rect = android.graphics.Rect()
-                view.getDrawingRect(rect)
-                keyboard.offsetDescendantRectToMyCoords(view, rect)
-                return rect.exactCenterX() to rect.exactCenterY()
+            val laidOut = CountDownLatch(1)
+            scenario.onActivity { activity ->
+                keyboard = RemoteKeyboardView(activity)
+                keyboard.bind({ allowed }, { route }, { resets++ }) { scan, down -> events += scan to down }
+                keyboard.sync("windows")
+                val host = FrameLayout(activity)
+                host.addView(keyboard, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+                keyboard.doOnLayout { laidOut.countDown() }
+                activity.setContentView(host)
             }
-            val alt = Keymap.Scan(0x38)
-            val tab = Keymap.Scan(0x0f)
-            val now = SystemClock.uptimeMillis()
-            var tick = 0L
-            fun touch(action: Int, vararg fingers: Pair<Int, Pair<Float, Float>>) {
-                val properties = fingers.map { (id, _) -> MotionEvent.PointerProperties().apply { this.id = id; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
-                val coordinates = fingers.map { (_, xy) -> MotionEvent.PointerCoords().apply { x = xy.first; y = xy.second; pressure = 1f; size = 1f } }.toTypedArray()
-                val event = MotionEvent.obtain(now, now + ++tick, action, fingers.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
-                assertTrue(keyboard.dispatchTouchEvent(event)); event.recycle()
-            }
-            val a = 7 to point(0x38)
-            val t = 19 to point(0x0f)
-            touch(MotionEvent.ACTION_DOWN, a)
-            assertEquals(listOf(alt to true), events)
-            assertTrue(key(0x38).isSelected)
-            repeat(2) {
-                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
-                touch(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+            assertTrue("Keyboard layout timed out", laidOut.await(5, TimeUnit.SECONDS))
+            scenario.onActivity {
+                val views = descendants(keyboard)
+                fun key(scan: Int) = views.first { it.tag == "key:$scan:false" }
+                fun point(scan: Int): Pair<Float, Float> {
+                    val view = key(scan)
+                    val rect = android.graphics.Rect()
+                    view.getDrawingRect(rect)
+                    keyboard.offsetDescendantRectToMyCoords(view, rect)
+                    return rect.exactCenterX() to rect.exactCenterY()
+                }
+                val alt = Keymap.Scan(0x38)
+                val tab = Keymap.Scan(0x0f)
+                val now = SystemClock.uptimeMillis()
+                var tick = 0L
+                fun touch(action: Int, vararg fingers: Pair<Int, Pair<Float, Float>>) {
+                    val properties = fingers.map { (id, _) -> MotionEvent.PointerProperties().apply { this.id = id; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
+                    val coordinates = fingers.map { (_, xy) -> MotionEvent.PointerCoords().apply { x = xy.first; y = xy.second; pressure = 1f; size = 1f } }.toTypedArray()
+                    val event = MotionEvent.obtain(now, now + ++tick, action, fingers.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                    assertTrue(keyboard.dispatchTouchEvent(event)); event.recycle()
+                }
+                val a = 7 to point(0x38)
+                val t = 19 to point(0x0f)
+                touch(MotionEvent.ACTION_DOWN, a)
+                assertEquals(listOf(alt to true), events)
                 assertTrue(key(0x38).isSelected)
+                repeat(2) {
+                    touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+                    touch(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+                    assertTrue(key(0x38).isSelected)
+                }
+                touch(MotionEvent.ACTION_UP, a)
+                assertEquals(listOf(alt to true, tab to true, tab to false, tab to true, tab to false, alt to false), events)
+                assertFalse(key(0x38).isSelected)
+                events.clear()
+                // Lifting the first pointer must leave the second key held.
+                touch(MotionEvent.ACTION_DOWN, a)
+                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+                touch(MotionEvent.ACTION_POINTER_UP, a, t)
+                assertTrue(key(0x0f).isSelected)
+                touch(MotionEvent.ACTION_UP, t)
+                assertEquals(listOf(alt to true, tab to true, alt to false, tab to false), events)
+                events.clear()
+                touch(MotionEvent.ACTION_DOWN, a)
+                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+                touch(MotionEvent.ACTION_CANCEL, a, t)
+                assertEquals(listOf(alt to true, tab to true, tab to false, alt to false), events)
+                events.clear()
+                touch(MotionEvent.ACTION_DOWN, a)
+                touch(MotionEvent.ACTION_MOVE, 7 to (0f to 0f))
+                touch(MotionEvent.ACTION_UP, 7 to (0f to 0f))
+                assertEquals(listOf(alt to true, alt to false), events)
+                events.clear()
+                // Multiple fingers on the same key only release it when the last finger leaves.
+                touch(MotionEvent.ACTION_DOWN, a)
+                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, 19 to a.second)
+                touch(MotionEvent.ACTION_POINTER_UP, a, 19 to a.second)
+                assertEquals(listOf(alt to true), events)
+                touch(MotionEvent.ACTION_UP, 19 to a.second)
+                assertEquals(listOf(alt to true, alt to false), events)
+                events.clear()
+                touch(MotionEvent.ACTION_DOWN, a)
+                keyboard.visibility = View.GONE
+                assertEquals(listOf(alt to true, alt to false), events)
+                keyboard.visibility = View.VISIBLE
+                touch(MotionEvent.ACTION_UP, a)
+                events.clear()
+                touch(MotionEvent.ACTION_DOWN, a)
+                allowed = false; keyboard.sync("windows")
+                assertEquals(1, resets)
+                allowed = true; keyboard.sync("windows")
+                touch(MotionEvent.ACTION_UP, a)
+                assertEquals(listOf(alt to true), events)
+                events.clear()
+                touch(MotionEvent.ACTION_DOWN, a)
+                route = "two"; keyboard.sync("windows")
+                assertEquals(2, resets)
+                touch(MotionEvent.ACTION_UP, a)
+                assertEquals(listOf(alt to true), events)
+                events.clear()
+                // Composition still selects locally on touch-up and sends only on request.
+                val combo = views.filterIsInstance<TextView>().first { it.text == "开启组合键" }
+                combo.performClick()
+                touch(MotionEvent.ACTION_DOWN, a)
+                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
+                touch(MotionEvent.ACTION_POINTER_UP, a, t)
+                touch(MotionEvent.ACTION_UP, t)
+                assertTrue(events.isEmpty())
+                assertEquals("发送组合键", combo.text.toString())
+                combo.performClick()
+                assertEquals(listOf(alt to true, tab to true, tab to false, alt to false), events)
             }
-            touch(MotionEvent.ACTION_UP, a)
-            assertEquals(listOf(alt to true, tab to true, tab to false, tab to true, tab to false, alt to false), events)
-            assertFalse(key(0x38).isSelected)
-            events.clear()
-            // Lifting the first pointer must leave the second key held.
-            touch(MotionEvent.ACTION_DOWN, a)
-            touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
-            touch(MotionEvent.ACTION_POINTER_UP, a, t)
-            assertTrue(key(0x0f).isSelected)
-            touch(MotionEvent.ACTION_UP, t)
-            assertEquals(listOf(alt to true, tab to true, alt to false, tab to false), events)
-            events.clear()
-            touch(MotionEvent.ACTION_DOWN, a)
-            touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
-            touch(MotionEvent.ACTION_CANCEL, a, t)
-            assertEquals(listOf(alt to true, tab to true, tab to false, alt to false), events)
-            events.clear()
-            touch(MotionEvent.ACTION_DOWN, a)
-            touch(MotionEvent.ACTION_MOVE, 7 to (0f to 0f))
-            touch(MotionEvent.ACTION_UP, 7 to (0f to 0f))
-            assertEquals(listOf(alt to true, alt to false), events)
-            events.clear()
-            // Multiple fingers on the same key only release it when the last finger leaves.
-            touch(MotionEvent.ACTION_DOWN, a)
-            touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, 19 to a.second)
-            touch(MotionEvent.ACTION_POINTER_UP, a, 19 to a.second)
-            assertEquals(listOf(alt to true), events)
-            touch(MotionEvent.ACTION_UP, 19 to a.second)
-            assertEquals(listOf(alt to true, alt to false), events)
-            events.clear()
-            touch(MotionEvent.ACTION_DOWN, a)
-            keyboard.visibility = View.GONE
-            assertEquals(listOf(alt to true, alt to false), events)
-            keyboard.visibility = View.VISIBLE
-            touch(MotionEvent.ACTION_UP, a)
-            events.clear()
-            touch(MotionEvent.ACTION_DOWN, a)
-            allowed = false; keyboard.sync("windows")
-            assertEquals(1, resets)
-            allowed = true; keyboard.sync("windows")
-            touch(MotionEvent.ACTION_UP, a)
-            assertEquals(listOf(alt to true), events)
-            events.clear()
-            touch(MotionEvent.ACTION_DOWN, a)
-            route = "two"; keyboard.sync("windows")
-            assertEquals(2, resets)
-            touch(MotionEvent.ACTION_UP, a)
-            assertEquals(listOf(alt to true), events)
-            events.clear()
-            // Composition still selects locally on touch-up and sends only on request.
-            val combo = views.filterIsInstance<TextView>().first { it.text == "开启组合键" }
-            combo.performClick()
-            touch(MotionEvent.ACTION_DOWN, a)
-            touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, t)
-            touch(MotionEvent.ACTION_POINTER_UP, a, t)
-            touch(MotionEvent.ACTION_UP, t)
-            assertTrue(events.isEmpty())
-            assertEquals("发送组合键", combo.text.toString())
-            combo.performClick()
-            assertEquals(listOf(alt to true, tab to true, tab to false, alt to false), events)
-        } }
+        }
     }
 
     @Test fun keyboardRowsFitBesideFullscreenToolbar() {

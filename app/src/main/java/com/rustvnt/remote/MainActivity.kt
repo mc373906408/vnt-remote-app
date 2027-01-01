@@ -79,7 +79,9 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.let {
             workspaceState.page = it.getInt("workspacePage", workspaceState.page)
         }
-        workspace = WorkspaceUi(this, binding, model, workspaceState)
+        workspace = WorkspaceUi(this, binding, model, workspaceState) { draft ->
+            keymapEditor(global = draft == null, draft = draft)
+        }
         remotePage = model.info != null
         binding.leaveRemote.setOnClickListener { disconnectDialog() }
         binding.remoteKeyboard.bind(
@@ -252,6 +254,8 @@ class MainActivity : AppCompatActivity() {
     private fun showHome() = workspace.render()
     private fun buildRemoteActions() {
         val actions=binding.remoteActions
+        actions.addView(button("虚拟屏") { virtualScreen() })
+        actions.addView(button("键盘映射") { keymapEditor() })
         actions.addView(button("全屏") {setFullscreen(true)}.apply {id=R.id.fullscreenToggle})
         actions.addView(button("适应窗口") {binding.remoteCanvas.resetZoom()}.apply {id=R.id.zoomFit})
         actions.addView(button("触控板") {
@@ -282,6 +286,108 @@ class MainActivity : AppCompatActivity() {
         }
         binding.remoteCanvas.onViewChanged=::updateViewControls
         updateViewControls()
+    }
+    private fun virtualScreen() {
+        val caps = model.info?.optInt("capabilities") ?: 0
+        if (!model.canInput || caps and 32 == 0) {
+            showCenterToast("当前会话未授权虚拟屏")
+            return
+        }
+        val body = form()
+        val current = model.virtualDisplay ?: JSONObject()
+        val width = field(body, "宽度", current.optInt("width", 1920).toString(), InputType.TYPE_CLASS_NUMBER).edit
+        val height = field(body, "高度", current.optInt("height", 1080).toString(), InputType.TYPE_CLASS_NUMBER).edit
+        val hz = field(body, "刷新率（60 / 90 / 120 / 144）", current.optInt("hz", 60).toString(), InputType.TYPE_CLASS_NUMBER).edit
+        val high = CheckBox(this).apply {
+            setText(R.string.virtual_display_hidpi)
+            isChecked = current.optBoolean("hiDpi")
+        }
+        body.addView(high)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("虚拟屏").setView(scroll(body)).create()
+        fun applyMode(mode: String) {
+            val options = JSONObject().put("mode", mode).put("hiDpi", high.isChecked)
+            if (mode != "off") {
+                options.put("width", width.text.toString().toIntOrNull() ?: 0)
+                    .put("height", height.text.toString().toIntOrNull() ?: 0)
+                    .put("hz", hz.text.toString().toIntOrNull() ?: 60)
+            }
+            input.release()
+            model.command("virtualDisplay") { put("options", options) }
+            dialog.dismiss()
+        }
+        body.addView(button("创建或调整扩展屏") { applyMode("extend") })
+        if (caps and 64 != 0) body.addView(button("独占虚拟屏") { applyMode("exclusive") })
+        body.addView(button("关闭并恢复") { applyMode("off") })
+        dialog.show()
+    }
+
+    private fun recordChord(edit: EditText) {
+        val keys = linkedSetOf<Int>()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("录制按键")
+            .setMessage("按住单键或组合键，松开后完成录制。")
+            .setNegativeButton("取消", null)
+            .setOnKeyListener { dialog, code, event ->
+                val scan = Keymap.scan(code) ?: return@setOnKeyListener false
+                val key = scan.code + if (scan.extended) 256 else 0
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) keys.add(key)
+                    KeyEvent.ACTION_UP -> if (key in keys) {
+                        edit.setText(keys.joinToString("+") { "Scan$it" })
+                        dialog.dismiss()
+                    }
+                }
+                true
+            }.show()
+    }
+
+    private fun keymapEditor(global: Boolean = false, draft: JSONObject? = null) {
+        val mapping = model.keymap(global, draft)
+        val body = form()
+        val names = listOf("raw", "auto", "macToPc", "pcToMac")
+        val preset = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                listOf("原始键位", "自动跨系统", "Mac → PC", "PC → Mac"))
+            setSelection(names.indexOf(mapping.optString("preset")).coerceAtLeast(0))
+        }
+        body.addView(preset)
+        val rows = form()
+        body.addView(rows)
+        val rules = mutableListOf<() -> JSONObject>()
+        fun row(rule: JSONObject) {
+            val panel = form()
+            val src = field(panel, "本地按键", rule.optString("from")).edit
+            panel.addView(button("录制本地按键") { recordChord(src) })
+            val dst = field(panel, "远端按键", rule.optString("to")).edit
+            panel.addView(button("录制远端按键") { recordChord(dst) })
+            val enabled = android.widget.CheckBox(this).apply { text = "启用"; isChecked = rule.optBoolean("enabled", true) }
+            panel.addView(enabled)
+            val read = { JSONObject().put("from", src.text.toString()).put("to", dst.text.toString()).put("enabled", enabled.isChecked) }
+            rules.add(read)
+            panel.addView(button("删除") { rules.remove(read); rows.removeView(panel) })
+            rows.addView(panel)
+        }
+        mapping.optJSONArray("rules")?.let { list -> for (i in 0 until list.length()) row(list.getJSONObject(i)) }
+        body.addView(button("添加按键映射") { row(JSONObject().put("from", "CapsLock").put("to", "Esc")) })
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(if (global) "全局键盘映射" else "设备键盘映射")
+            .setView(scroll(body))
+            .setNeutralButton(if (global) "恢复默认" else "使用全局设置", null)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存", null).show()
+        fun save(value: JSONObject?) {
+            try {
+                if (model.info != null) input.release()
+                model.saveKeymap(value, global, draft)
+                dialog.dismiss()
+            } catch (e: IllegalStateException) {
+                showCenterToast(e.message ?: "键盘映射无效")
+            }
+        }
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { save(null) }
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            mapping.put("preset", names[preset.selectedItemPosition]).put("rules", JSONArray(rules.map { it() }))
+            save(mapping)
+        }
     }
     private fun updateViewControls() {
         val canvas=binding.remoteCanvas

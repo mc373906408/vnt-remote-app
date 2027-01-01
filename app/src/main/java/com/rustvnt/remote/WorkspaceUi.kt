@@ -25,6 +25,7 @@ class WorkspaceUi(
     private val binding: ActivityMainBinding,
     private val model: RemoteModel,
     private val state: WorkspaceState,
+    private val editKeymap: (JSONObject?) -> Unit,
 ) {
     private val ui = DesktopWidgets(activity)
     private var updateButton: MaterialButton? = null
@@ -82,7 +83,10 @@ class WorkspaceUi(
         if(event=="client://connecting" || event=="connecting")state.connectionError=""
         if(event=="client://closed" && model.status!="已断开")state.connectionError=model.status
         if(event=="error" || event=="client://error")state.connectionError=model.error
-        val changes=event in listOf("connections","profiles","closed","client://closed")
+        // Closing a session changes status, not the quick-connection form.
+        // Keep its input focus and native Material resources until real edits.
+        val changes=event in listOf("connections","profiles") ||
+            (state.page!=0 && event in listOf("closed","client://closed"))
         if(state.page < 4 && (changes || (event=="networks" && state.page==3))) render()
         else updateConnectionStatus()
     }
@@ -153,13 +157,25 @@ class WorkspaceUi(
             connectionStatus=ui.label("",12f,R.color.vnt_danger).apply {visibility=View.GONE;addView(this,LinearLayout.LayoutParams(-1,-2).apply{topMargin=ui.dp(10)})}
             ui.divider(this)
             val advanced=ui.button("高级选项",DesktopWidgets.ButtonKind.GHOST,R.drawable.ic_chevron) {}
+            advanced.tag="quick-advanced-toggle"
             advanced.contentDescription="展开或收起高级选项";advanced.isSelected=state.advanced
             addView(advanced,LinearLayout.LayoutParams(-1,-2))
             val body=ui.column();addView(body)
+            body.tag="quick-advanced-body"
             body.visibility=if(state.advanced)View.VISIBLE else View.GONE
-            advanced.setOnClickListener {state.advanced=!state.advanced;advanced.isSelected=state.advanced;body.visibility=if(state.advanced)View.VISIBLE else View.GONE}
-            val quality = JSONObject(model.settings.toString())
-            advancedUi.build(body, quality) { model.saveSettings(JSONObject(quality.toString())) }
+            var advancedBuilt=false
+            fun buildAdvanced() {
+                if(advancedBuilt)return
+                advancedBuilt=true
+                val quality=JSONObject(model.settings.toString())
+                advancedUi.build(body,quality) {model.saveSettings(JSONObject(quality.toString()))}
+            }
+            if(state.advanced)buildAdvanced()
+            advanced.setOnClickListener {
+                state.advanced=!state.advanced;advanced.isSelected=state.advanced
+                if(state.advanced)buildAdvanced()
+                body.visibility=if(state.advanced)View.VISIBLE else View.GONE
+            }
         }
     }
 
@@ -168,6 +184,7 @@ class WorkspaceUi(
         if(selected != null && selected.isVntDevice())return JSONObject(selected.toString()).put("password",state.password).also {it.remove("quality")}
         val parsed=ConnectionAddress.parse(state.address)
         return JSONObject().put("host",parsed.host).put("port",parsed.port).put("password",state.password)
+            .put("id", selected?.optString("id")?.takeIf { it.isNotEmpty() })
             .put("name",selected?.optString("name")?.ifEmpty{parsed.host}?:parsed.host)
     }
     private fun JSONObject.isVntDevice() = !isNull("serverNodeId")
@@ -242,6 +259,7 @@ class WorkspaceUi(
             advanced.setOnClickListener {state.editorAdvanced=!state.editorAdvanced;body.visibility=if(state.editorAdvanced)View.VISIBLE else View.GONE}
             val quality=entry.optJSONObject("quality") ?: JSONObject(model.settings.toString()).also{entry.put("quality",it)}
             advancedUi.build(body, quality)
+            body.addView(ui.button("设备键盘映射") { editKeymap(entry) })
             ui.divider(this)
             fun save(connect:Boolean) {
                 val hostname=host?.edit?.text?.toString()?.trim().orEmpty()
@@ -341,12 +359,14 @@ class WorkspaceUi(
         }
     }
     private fun settings(content:LinearLayout) {
-        ui.heading(content,"设置","设置应用外观与检查更新。")
+        ui.heading(content,"设置","管理应用外观、键盘映射和更新。")
         ui.panel(content) {
             ui.cardHeading(this,"通用",glyph=R.drawable.ic_settings)
             addView(ui.label("主题",14f,bold=true));ui.space(this,4)
             addView(ui.label("主界面跟随此设置；远程控制画面始终保持深色。",12f,R.color.vnt_text_2));ui.space(this,12)
             ui.segments(this,listOf("浅色","深色","跟随系统"),listOf("light","dark","system").indexOf(Appearance.mode(activity)).coerceAtLeast(0)) {Appearance.set(activity,listOf("light","dark","system")[it])}
+            ui.space(this,12)
+            addView(ui.button("全局键盘映射") { editKeymap(null) })
         }
         ui.panel(content) {
             ui.cardHeading(this,"VNT Remote","${updates.currentVersion} · Android 主控",R.drawable.ic_monitor)

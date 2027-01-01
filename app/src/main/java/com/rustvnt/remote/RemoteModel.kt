@@ -20,6 +20,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     private var probing = false
     private val audio = AudioPlayer()
     var listener: ((String) -> Unit)? = null
+    var nativeListener: ((String, String) -> Unit)? = null
     var config = JSONObject()
         private set
     var networks = JSONArray()
@@ -66,7 +67,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     var connectionName = "远程桌面"
         private set
     init {
-        try { config = store.load() } catch (e: Exception) { error = "无法读取加密配置：${e.message}" }
+        try { config = store.load().apply { removeLegacyDecoderSettings() } } catch (e: Exception) { error = "无法读取加密配置：${e.message}" }
         configureNetworks()
     }
     val profiles: JSONArray get() = config.optJSONArray("profiles") ?: JSONArray()
@@ -75,31 +76,63 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     val viewOnly: Boolean get() = info?.optBoolean("viewOnly", true) ?: true
     val canInput: Boolean get() = info != null && foreground && controlOnline && !switching && !viewOnly
     val screen: JSONObject? get() = (0 until screens.length()).map { screens.getJSONObject(it) }.firstOrNull { it.optInt("streamId") == activeStream }
+    val virtualDisplay: JSONObject?
+        get() = (0 until screens.length()).firstNotNullOfOrNull { index ->
+            screens.optJSONObject(index)?.optJSONObject("virtualDisplay")
+        }
     private fun send(command: JSONObject): Boolean {
         return try { bridge.command(command.toString()); true } catch (e: RuntimeException) { error = e.message ?: "原生核心不可用"; listener?.invoke("error"); false }
     }
     fun command(op: String, fill: JSONObject.() -> Unit = {}) = send(JSONObject().put("op", op).put("epoch", epoch).apply(fill))
     private fun persist() { store.save(config) }
-    private fun JSONObject.removeLegacyNetworkOptions() {
+    /** Rust owns workspace policy; this adapter validates and commits encrypted JSON. */
+    fun replaceWorkspace(value: JSONObject) {
+        value.removeLegacyDecoderSettings()
+        bridge.command(JSONObject().put("op","validateWorkspace").put("config",value).toString())
+        store.save(value)
+        config=JSONObject(value.toString())
+        configureNetworks()
+        listener?.invoke("workspace")
+    }
+    private fun JSONObject.removeLegacyDecoderSettings() {
+        optJSONObject("settings")?.remove("hardwareDecode")
+        val devices = optJSONArray("connections") ?: return
+        for (index in 0 until devices.length()) {
+            devices.optJSONObject(index)?.optJSONObject("quality")?.remove("hardwareDecode")
+        }
+    }
+    private fun JSONObject.removeLegacyOptions() {
         remove("transport")
         remove("fec")
+        remove("hardwareDecode")
     }
     fun saveSettings(value: JSONObject) {
-        value.removeLegacyNetworkOptions()
+        value.removeLegacyOptions()
         config.put("settings", value)
         persist()
         listener?.invoke("settings")
     }
     fun saveConnection(value: JSONObject) {
         value.remove("transport")
-        value.optJSONObject("quality")?.removeLegacyNetworkOptions()
+        value.optJSONObject("quality")?.removeLegacyOptions()
         val list = saved
         val id = value.optString("id").ifEmpty { UUID.randomUUID().toString().also { value.put("id", it) } }
         val index = (0 until list.length()).firstOrNull { list.getJSONObject(it).optString("id") == id }
+        if (value.has("keymapDraft")) {
+            storeKeymap(keymapId(value), value.optJSONObject("keymapDraft"))
+            value.remove("keymapDraft")
+        }
         if (index == null) list.put(value) else list.put(index, value)
         config.put("connections", list); persist(); listener?.invoke("connections")
     }
-    fun deleteConnection(index: Int) { val list = saved; list.remove(index); config.put("connections", list); persist(); listener?.invoke("connections") }
+    fun deleteConnection(index: Int) {
+        val list = saved
+        list.optJSONObject(index)?.let { config.optJSONObject("keymaps")?.remove(keymapId(it)) }
+        list.remove(index)
+        config.put("connections", list)
+        persist()
+        listener?.invoke("connections")
+    }
     fun saveProfile(value: JSONObject) {
         val list = JSONArray(profiles.toString())
         val id = value.optString("id").ifEmpty { UUID.randomUUID().toString().also { value.put("id", it) } }
@@ -110,7 +143,42 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     }
     fun deleteProfile(index: Int) { val list = profiles; list.remove(index); config.put("profiles", list); persist(); configureNetworks(); listener?.invoke("profiles") }
     private fun configureNetworks() = send(JSONObject().put("op", "configure").put("profiles", profiles))
+    private var activeKeymap = ""
+    private fun keymapId(connection: JSONObject) = "device/" + connection.optString("id").ifEmpty {
+        listOf("host", "port", "serverConfigId", "serverNodeId").joinToString("/") { connection.optString(it) }
+    }
+    fun keymap(global: Boolean = false, draft: JSONObject? = null): JSONObject {
+        val maps = config.optJSONObject("keymaps")
+        val current = when {
+            global -> null
+            draft == null -> maps?.optJSONObject(activeKeymap)
+            draft.has("keymapDraft") -> draft.optJSONObject("keymapDraft")
+            draft.optString("id").isNotEmpty() -> maps?.optJSONObject(keymapId(draft))
+            else -> null
+        }
+        return JSONObject((current ?: maps?.optJSONObject("default") ?: JSONObject()).toString())
+    }
+    private fun storeKeymap(id: String, value: JSONObject?) {
+        val maps = config.optJSONObject("keymaps") ?: JSONObject()
+        if (value == null) maps.remove(id) else maps.put(id, value)
+        config.put("keymaps", maps)
+    }
+    fun saveKeymap(value: JSONObject?, global: Boolean, draft: JSONObject? = null) {
+        if (value != null) {
+            bridge.command(JSONObject().put("op", "keymap").put("epoch", epoch)
+                .put("options", value).put("validateOnly", true).toString())
+        }
+        if (draft != null) {
+            draft.put("keymapDraft", value ?: JSONObject.NULL)
+            return
+        }
+        storeKeymap(if (global) "default" else activeKeymap, value)
+        persist()
+        if (info != null) command("keymap") { put("options", keymap()) }
+    }
     fun connect(connection: JSONObject) {
+        activeKeymap = keymapId(connection)
+        val mapping = keymap()
         disconnect(false)
         error = ""; connecting = true; probing = true; activeStream = 0; revision = 0; renderStats = JSONObject(); stats = JSONObject(); decoder = ""; controlOnline = false; status = "正在检测解码能力…"
         connectionName = connection.optString("name", connection.optString("host", "远程桌面"))
@@ -123,31 +191,10 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
             val height = when(width) {1280->720;2560->1440;3840->2160;1920->1080;else->quality.optInt("height",1080)}
             val fps = quality.optInt("fps", ConnectionDefaults.FPS)
             val available = CodecProbe.decoders(width, height, fps)
-            val codec=quality.optString("codec","auto")
-            val hardware=quality.optBoolean("hardwareDecode",true)
-            val caps=JSONArray()
-            for(i in 0 until available.length()) {
-                val decoder=available.getJSONObject(i)
-                if((codec=="auto" || decoder.optString("codec")==codec) && (hardware || !decoder.optBoolean("hardware"))) caps.put(decoder)
-            }
             main.post {
                 if (generation != probeGeneration) return@post
-                if (caps.length() == 0) { connecting = false; error = "设备没有可用的视频解码器"; listener?.invoke("error"); return@post }
-                val params = JSONObject().put("host", connection.optString("host", "vnt"))
-                    .put("port", connection.optInt("port", 29875)).put("password", connection.optString("password"))
-                    .put("serverConfigId", connection.opt("serverConfigId") ?: JSONObject.NULL)
-                    .put("serverNodeId", connection.opt("serverNodeId") ?: JSONObject.NULL)
-                    .put("serverNetworkCode", connection.opt("serverNetworkCode") ?: JSONObject.NULL)
-                    .put("encoderMode", quality.optString("encoderMode", ConnectionDefaults.ENCODER_MODE))
-                    // MediaCodec probing currently verifies SDR 4:2:0 only.
-                    .put("chromaSampling", "420").put("hdr", false).put("mouseMode", "absolute")
-                    .put("colorDepth", quality.optInt("colorDepth",24)).put("showWallpaper", quality.optBoolean("showWallpaper",true)).put("dragFullWindows", quality.optBoolean("dragFullWindows",false))
-                    .put("resolutionMode", quality.optString("resolutionMode","scale"))
-                    .put("targetWidth", width).put("targetHeight", height).put("fps", fps)
-                    .put("bitrateKbps", quality.optInt("bitrate", ConnectionDefaults.BITRATE_KBPS)).put("codecs", JSONArray().put("h264"))
-                    .put("hardwareCodecs", JSONArray()).put("clipboardEnabled", quality.optBoolean("clipboard", true))
-                    .put("audioEnabled", quality.optBoolean("audio", true)).put("audioDeviceId", JSONObject.NULL)
-                send(JSONObject().put("op", "connect").put("request", JSONObject().put("params", params).put("decoders", caps)))
+                if (!send(JSONObject().put("op", "connectDevice").put("connection", connection)
+                    .put("settings", quality).put("keymap", mapping).put("decoders", available))) {connecting=false;probing=false}
             }
         }
     }
@@ -178,6 +225,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     fun clipboard(text: String? = null, paste: Boolean = false) = command("clipboard") { if (text != null) put("text", text); put("paste", paste) }
     fun clearError() { error = "" }
     override fun onEvent(event: String, payload: String) {
+        nativeListener?.invoke(event, payload)
         if (event == "client://networks") { if (networks.toString() != payload) { networks = JSONArray(payload); listener?.invoke("networks") }; return }
         if (event == "client://closed" && probing) return
         val value = JSONObject(payload)
@@ -188,7 +236,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
             // Decoder fallback also starts a new epoch, without going through connect().
             screens = JSONArray(); activeStream = 0; revision = 0
             receivedScreensState = false; receivedControlState = false
-            status = if (value.optBoolean("softwareFallback")) "正在连接 · H.264 软件解码" else "正在连接…"
+            status = "正在连接…"
         } else if (value.has("epoch") && value.getLong("epoch") != epoch) {
             if (connecting && value.getLong("epoch") > epoch && event in listOf("client://error", "client://closed")) epoch = value.getLong("epoch") else return
         }
@@ -212,7 +260,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
             "client://decoder" -> decoder = value.optString("name")
             "client://clipboard" -> clipboardText = value.optString("text")
             "client://paste" -> if (!value.optBoolean("success")) error = value.optString("reason","远端粘贴失败")
-            "client://fallback" -> status = "正在切换兼容解码器…"
+            "client://fallback" -> status = "正在切换硬件解码器…"
             "client://audio" -> {
                 val reason = if (value.optBoolean("enabled") && !value.optBoolean("available")) value.optString("reason") else ""
                 if (reason != remoteAudioReason) android.util.Log.i("VntAudio", "Remote audio available=${value.optBoolean("available")}, reason=$reason")
@@ -220,6 +268,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
             }
             "client://media" -> when (value.optString("type")) {
                 "screensState" -> {
+                    value.optString("displayError").takeIf { it.isNotEmpty() }?.let { error = it }
                     receivedScreensState = true; screens = value.getJSONArray("screens"); activeStream = value.optInt("activeStreamId"); revision = value.optLong("revision"); switching = false
                     if (!matchesScreen(stats)) stats = JSONObject()
                 }
@@ -248,5 +297,5 @@ class RemoteModel(application: Application) : AndroidViewModel(application), Nat
     private fun matchesScreen(value: JSONObject): Boolean = screen?.let {
         value.optInt("streamId", -1) == activeStream && value.optInt("generation", -1) == it.optInt("generation")
     } ?: false
-    override fun onCleared() { ++probeGeneration; probeWorker.shutdownNow(); audio.close(); bridge.close(); listener = null }
+    override fun onCleared() { ++probeGeneration; probeWorker.shutdownNow(); audio.close(); bridge.close(); listener = null; nativeListener = null }
 }
